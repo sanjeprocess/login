@@ -11,9 +11,11 @@ import { StartRequestPage } from './pages/StartRequestPage';
 import { useAppSession } from './lib/session';
 import { defaultLanding } from './lib/safeNext';
 import { QuoteWizard } from './gateway/QuoteWizard';
-import { PartnerHome, PartnerRequests } from './gateway/screens/partner';
+import { PartnerHome, PartnerPolicies, PartnerRequests } from './gateway/screens/partner';
 import { PolicyDetail, RequestDetail } from './gateway/screens/shared';
-import { InsurerBindingApprove, InsurerBindings, InsurerHome, InsurerReferral, InsurerReferrals, InsurerUpload, InsurerUploads } from './gateway/screens/insurer';
+import { InsurerBindingApprove, InsurerBindings, InsurerHome, InsurerPolicies, InsurerReferral, InsurerReferrals, InsurerUpload, InsurerUploads } from './gateway/screens/insurer';
+import { AsibAudit, AsibOverview, AsibPartners, AsibPricing, AsibQueue } from './gateway/screens/asib';
+import { STATIC_SCREENS, StaticScreen } from './gateway/screens/static';
 import type { Role } from './gateway/Workspace';
 
 /** "/": the signed-in user's workspace home, or /login. */
@@ -45,7 +47,9 @@ export function App() {
       <Route path="/quote" element={as('finance', <QuoteWizard />)} />
       <Route path="/p/requests" element={as('finance', <PartnerRequests />)} />
       <Route path="/p/requests/:no" element={as('finance', <RequestDetail role="finance" />)} />
+      <Route path="/p/policies" element={as('finance', <PartnerPolicies />)} />
       <Route path="/p/policies/:no" element={as('finance', <PolicyDetail role="finance" />)} />
+      <Route path="/p/dashboard" element={as('finance', <StaticScreen id="p-dashboard" />)} />
 
       {/* Insurer */}
       <Route path="/i/home" element={as('insurer', <InsurerHome />)} />
@@ -56,7 +60,20 @@ export function App() {
       <Route path="/i/uploads" element={as('insurer', <InsurerUploads />)} />
       <Route path="/i/uploads/:no" element={as('insurer', <InsurerUpload />)} />
       <Route path="/i/requests/:no" element={as('insurer', <RequestDetail role="insurer" />)} />
+      <Route path="/i/policies" element={as('insurer', <InsurerPolicies />)} />
       <Route path="/i/policies/:no" element={as('insurer', <PolicyDetail role="insurer" />)} />
+
+      {/* ASIB */}
+      <Route path="/a/overview" element={as('asib', <AsibOverview />)} />
+      <Route path="/a/queue" element={as('asib', <AsibQueue />)} />
+      <Route path="/a/requests/:no" element={as('asib', <RequestDetail role="asib" />)} />
+      <Route path="/a/policies/:no" element={as('asib', <PolicyDetail role="asib" />)} />
+      <Route path="/a/partners" element={as('asib', <AsibPartners />)} />
+      <Route path="/a/pricing" element={as('asib', <AsibPricing />)} />
+      <Route path="/a/audit" element={as('asib', <AsibAudit />)} />
+      {STATIC_SCREENS.filter((id) => id.startsWith('a-')).map((id) => (
+        <Route key={id} path={`/a/${id.slice(2)}`} element={as('asib', <StaticScreen id={id} />)} />
+      ))}
 
       {/* Earlier WF-01 webform (email links) */}
       <Route path="/start" element={<RequireFinance><StartRequestPage /></RequireFinance>} />

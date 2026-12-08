@@ -225,3 +225,31 @@ describe('Insurer workspace', () => {
     expect(await screen.findByText('Decision sent', {}, SLOW)).toBeInTheDocument();
   });
 });
+
+describe('ASIB workspace', () => {
+  it('pricing versions: the uploader cannot approve; a second person can', async () => {
+    signInAs('AU-01');
+    const first = renderApp('/a/pricing', { seed: false });
+    await first.user.click(await screen.findByRole('button', { name: /upload macro/i }, SLOW));
+    await type(first.user, /^version$/i, 'INS-A-v2');
+    await type(first.user, /comprehensive rate change/i, '0.1');
+    await first.user.upload(screen.getByLabelText('Rating workbook'), new File(['x'], 'Insurer_A_v2.xlsx'));
+    await first.user.click(screen.getByRole('button', { name: /upload and test/i }));
+    expect(await screen.findByText(/12 of 12 test cases passed/, {}, SLOW)).toBeInTheDocument();
+    expect(screen.getByText('No · you uploaded it')).toBeInTheDocument();
+    first.unmount();
+
+    signInAs('AU-02');
+    const { user } = renderApp('/a/pricing', { ibg: first.ibg });
+    await user.click(await screen.findByRole('button', { name: 'Approve version' }, SLOW));
+    expect(await screen.findByText('Insurer A INS-A-v2 is live.', {}, SLOW)).toBeInTheDocument();
+  });
+
+  it('renders a designed static screen (claims)', async () => {
+    signInAs('AU-01');
+    renderApp('/a/claims');
+    expect(await screen.findByRole('heading', { name: 'Claims' })).toBeInTheDocument();
+    expect(screen.getByText('CLM-2026-0312')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Claims' })).toHaveAttribute('aria-current', 'page');
+  });
+});
