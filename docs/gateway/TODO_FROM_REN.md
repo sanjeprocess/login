@@ -91,9 +91,11 @@ Fill each design ID with the WorkHub24 field key. Views must return the same key
 - **ds_audit_log:** `at`, `who`, `role`, `action`, `record`, `details`
 - **ds_insurer:** `code`, `name`, `active`, `pricingMethod` (API / Macro), `bindingMethod` (API / Portal), `contactEmail`, `quoteApiUrl`, `acceptReferrals`, `referralHours`
 
-`requestJson`, `policyJson`, `versionJson`, `breakdownJson`: long-text fields that hold the
-gateway's whole record. Views return it in one column, so the screens need no per-field mapping
-on read. The separate fields above are still written for WorkHub24's own steps and reports.
+`requestJson`, `policyJson`, `versionJson`, and `breakdownJson` are plain-text fields, not long-text
+fields; their length limit is not yet known. The gateway writes compact JSON and reconstructs reads
+from the mapped `WF-01` and datastore fields when a JSON value is missing or truncated. Run
+`npm run probe -- jsonlimit` to write/read a 4,000-character `requestJson` value on a test card and
+measure the limit in WH24.
 
 `status` values: Awaiting consent, Referred, Binding, Policy issued, Declined, Expired.
 

@@ -1,19 +1,118 @@
 import { ApiError } from '../../errors.js';
 import { filterAudit, filterPolicies, filterRequests, type RowFilter } from '../filters.js';
+import { ADD_ON_NAMES, PLAN_NAMES, type AddOnCode, type PlanCode, type PolicyType, type Usage } from '../pricing/motorRating.js';
 import type { GatewayStore, InsurerSettingsPatch, StoredQuote, TaskCompletion } from '../store.js';
 import type { AuditEntry, GatewayRequest, Policy, PricingVersion, Scope } from '../types.js';
+import type { QuoteBreakdown } from '../insurers/adapter.js';
 import { mapFields, placeholdersLeft, type GatewayWh24Config } from './gatewayConfig.js';
 import { ViewRepository } from './repository.js';
 import type { Wh24Rest } from './rest.js';
 
+const JSON_WARNING_LIMIT = 2_000;
+
 function parseJson<T>(raw: unknown, what: string): T {
-  if (raw && typeof raw === 'object') return raw as T;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as T;
   if (typeof raw !== 'string' || !raw) throw new Error(`WorkHub24 row has no ${what}.`);
   return JSON.parse(raw) as T;
 }
 
+function compactJson(label: string, value: unknown): string {
+  const json = JSON.stringify(value);
+  if (json === undefined) throw new Error(`Could not serialize WorkHub24 ${label}.`);
+  if (json.length > JSON_WARNING_LIMIT) {
+    console.warn(`WorkHub24 ${label} JSON is ${json.length} characters (over ${JSON_WARNING_LIMIT}).`);
+  }
+  return json;
+}
+
+function compactQuote(quote: QuoteBreakdown) {
+  const { insurerCode: _insurerCode, insurerName: _insurerName, planName: _planName, exclusions: _exclusions, addOnPrices: _addOnPrices, addOns, ...details } = quote;
+  return {
+    ...details,
+    addOns: (addOns ?? []).map(({ code, amount, withTaxes }) => ({ code, amount, withTaxes }))
+  };
+}
+
+function compactRequest(request: GatewayRequest) {
+  const { requestNo: _requestNo, cardId: _cardId, quoteRecordId: _quoteRecordId, referralCardId: _referralCardId,
+    partnerCode: _partnerCode, partnerName: _partnerName, branch: _branch, partnerEmail: _partnerEmail, partnerMobile: _partnerMobile,
+    insurerEmail: _insurerEmail, bindingMethod: _bindingMethod, vehicle: _vehicle, customer: _customer, addOns: _addOns,
+    status: _status, policyNo: _policyNo, quote, timeline, referral, finance, product: _product, ...state } = request;
+  const compactReferral = referral ? { ...referral, reasons: undefined } : undefined;
+  return {
+    ...state,
+    finance: finance?.facilityAmount === undefined ? undefined : { facilityAmount: finance.facilityAmount },
+    quote: compactQuote(quote),
+    referral: compactReferral,
+    timeline: (timeline ?? []).map(({ detail: _detail, ...event }) => event)
+  };
+}
+
+function compactPolicy(policy: Policy) {
+  return {
+    paymentDue: policy.paymentDue,
+    issuedAt: policy.issuedAt,
+    issuedBy: policy.issuedBy
+  };
+}
+
+function compactPricingVersion(version: PricingVersion) {
+  const { recordId: _recordId, fileUrl: _fileUrl, test, ...details } = version;
+  return {
+    ...details,
+    test: {
+      ...test,
+      cases: test.cases.map(({ changePct: _changePct, ...testCase }) => testCase)
+    }
+  };
+}
+
 const str = (v: unknown) => (v === null || v === undefined || v === '' ? undefined : String(v));
 const yes = (v: unknown) => v === true || /^(yes|true|1)$/i.test(String(v ?? ''));
+const number = (v: unknown, fallback = 0) => {
+  const parsed = Number(v);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+const isPlanCode = (v: unknown): v is PlanCode => v === 'COMP' || v === 'TPFT' || v === 'TP';
+const isPolicyType = (v: unknown): v is PolicyType => v === 'Individual' || v === 'Corporate';
+const isUsage = (v: unknown): v is Usage => v === 'Private' || v === 'Business';
+const isRequestStatus = (v: unknown): v is GatewayRequest['status'] =>
+  v === 'Quoting' || v === 'Awaiting consent' || v === 'Referred' || v === 'Binding' || v === 'Policy issued' || v === 'Declined' || v === 'Expired';
+const isVersionStatus = (v: unknown): v is PricingVersion['status'] =>
+  v === 'Testing' || v === 'Failed' || v === 'Live' || v === 'Rejected' || v === 'Retired';
+const isPaymentStatus = (v: unknown): v is Policy['paymentStatus'] =>
+  v === 'Payment pending' || v === 'Paid' || v === 'Overdue';
+
+function planCodeFrom(value: unknown): PlanCode | undefined {
+  if (isPlanCode(value)) return value;
+  if (value === 'Comprehensive') return 'COMP';
+  if (value === 'Third Party Fire & Theft') return 'TPFT';
+  if (value === 'Third Party') return 'TP';
+  return undefined;
+}
+
+function addOnCodes(value: unknown): AddOnCode[] {
+  const names = Object.entries(ADD_ON_NAMES);
+  const values = Array.isArray(value) ? value : String(value ?? '').split(',');
+  return [...new Set(values.flatMap((item) => {
+    const text = typeof item === 'string' ? item.trim() : '';
+    if (text in ADD_ON_NAMES) return [text as AddOnCode];
+    const named = names.find(([, name]) => name === text)?.[0];
+    return named ? [named as AddOnCode] : [];
+  }))];
+}
+
+function maskedMobile(value: unknown): string {
+  const digits = String(value ?? '').replace(/\D/g, '').replace(/^0/, '').replace(/^94/, '');
+  return digits.length >= 6 ? `+94 ${digits.slice(0, 2)} ••• ${digits.slice(-4)}` : '';
+}
+
+function dateFromStart(startDate: string): string {
+  const due = new Date(`${startDate}T00:00:00Z`);
+  if (!Number.isFinite(due.getTime())) return startDate;
+  due.setUTCMonth(due.getUTCMonth() + 1);
+  return due.toISOString().slice(0, 10);
+}
 
 /** IBG-2026-01234 -> 1234: the request number is built from the WF-01 card id. */
 export function cardIdOf(requestNo: string): string | null {
@@ -47,7 +146,7 @@ export class Wh24GatewayStore implements GatewayStore {
     return mapFields(this.cfg.fields['WF-01'], {
       requestNo: r.requestNo || undefined,
       status: r.status,
-      requestJson: r.requestNo ? JSON.stringify(r) : undefined,
+      requestJson: r.requestNo ? compactJson('WF-01 requestJson', compactRequest(r)) : undefined,
       a_partnerCode: r.partnerCode,
       a_partnerName: r.partnerName,
       a_branch: r.branch,
@@ -94,7 +193,7 @@ export class Wh24GatewayStore implements GatewayStore {
       premium: r.referral?.revisedPremium ?? r.quote.final,
       validUntil: r.quote.validUntil,
       pricingVersion: r.quote.pricingVersion,
-      breakdownJson: JSON.stringify(r.quote)
+      breakdownJson: compactJson('ds_quote breakdownJson', compactQuote(r.quote))
     });
   }
 
@@ -112,14 +211,188 @@ export class Wh24GatewayStore implements GatewayStore {
     }
   }
 
+  private quoteFromRow(row: Record<string, unknown>, stored?: Partial<QuoteBreakdown>): QuoteBreakdown {
+    const f = this.cfg.fields['WF-01'];
+    const value = (designId: string) => row[f[designId]];
+    const plan = planCodeFrom(value('d_plan')) ?? planCodeFrom(stored?.plan) ?? 'COMP';
+    const insurerCode = str(value('d_insurerCode')) ?? stored?.insurerCode ?? '';
+    const insurerName = str(value('d_insurerName')) ?? stored?.insurerName ?? insurerCode;
+    const addOns = Array.isArray(stored?.addOns)
+      ? stored.addOns.flatMap((addon) => {
+          const code = addOnCodes([addon.code])[0];
+          return code ? [{ code, name: ADD_ON_NAMES[code], amount: number(addon.amount), withTaxes: number(addon.withTaxes) }] : [];
+        })
+      : addOnCodes(value('d_addOns')).map((code) => ({ code, name: ADD_ON_NAMES[code], amount: 0, withTaxes: 0 }));
+    const storedReferral = stored?.referral;
+    const reasons = Array.isArray(storedReferral?.reasons)
+      ? storedReferral.reasons
+      : (str(value('d_referralReasons')) ?? '').split(';').map((reason) => reason.trim()).filter(Boolean);
+    const storedLoadings = stored?.loadings;
+    const sumInsuredValue = number(value('d_sumInsured'), number(stored?.sumInsured));
+    const premium = number(value('d_premium'), number(stored?.final));
+
+    return {
+      insurerCode,
+      insurerName,
+      plan,
+      planName: str(value('d_plan')) ?? PLAN_NAMES[plan],
+      base: number(stored?.base),
+      loadings: {
+        commercialUse: number(storedLoadings?.commercialUse),
+        vehicleAge: number(storedLoadings?.vehicleAge),
+        youngDriver: number(storedLoadings?.youngDriver),
+        claims: number(storedLoadings?.claims)
+      },
+      minimumTopUp: number(stored?.minimumTopUp),
+      addOns,
+      addOnTotal: number(stored?.addOnTotal),
+      net: number(stored?.net, premium),
+      policyFee: number(stored?.policyFee),
+      vat: number(stored?.vat),
+      sscl: number(stored?.sscl),
+      roadSafetyLevy: number(stored?.roadSafetyLevy),
+      taxes: number(stored?.taxes),
+      final: premium,
+      addOnPrices: Array.isArray(stored?.addOnPrices) ? stored.addOnPrices : [],
+      referral: { refer: Boolean(storedReferral?.refer) || reasons.length > 0, reasons },
+      vehicleAge: number(stored?.vehicleAge),
+      validUntil: stored?.validUntil ?? '',
+      pricingVersion: stored?.pricingVersion ?? '',
+      sumInsured: plan === 'TP' ? null : sumInsuredValue || null,
+      excess: number(stored?.excess),
+      exclusions: Array.isArray(stored?.exclusions) ? stored.exclusions : [],
+      pricingMethod: stored?.pricingMethod ?? 'Macro'
+    };
+  }
+
   private rowToRequest(row: Record<string, unknown>): GatewayRequest | null {
+    const f = this.cfg.fields['WF-01'];
+    const value = (designId: string) => row[f[designId]];
+    let stored: Partial<GatewayRequest> = {};
     try {
-      const request = parseJson<GatewayRequest>(row[this.cfg.fields['WF-01'].requestJson], 'request JSON');
-      return { ...request, cardId: str(row[this.cfg.viewColumns.cardId]) ?? request.cardId };
+      stored = parseJson<Partial<GatewayRequest>>(value('requestJson'), 'request JSON');
     } catch {
-      // A card created outside the gateway (or before its JSON was written) is skipped.
+      console.warn('WorkHub24 WF-01 requestJson is unavailable; rebuilding the request from mapped fields.');
+    }
+    const requestNo = str(value('requestNo')) ?? stored.requestNo ?? str(row.requestNo);
+    if (!requestNo) {
+      console.warn('WorkHub24 WF-01 row has no requestNo; it cannot be reconstructed.');
       return null;
     }
+
+    const year = /^IBG-(\d{4})-/.exec(requestNo)?.[1] ?? '1970';
+    const createdAt = stored.createdAt ?? str(row.createdAt) ?? str(row.createdDate) ?? `${year}-01-01T00:00:00.000Z`;
+    const updatedAt = stored.updatedAt ?? str(row.updatedAt) ?? createdAt;
+    const partnerCode = str(value('a_partnerCode')) ?? stored.partnerCode ?? '';
+    const partnerName = str(value('a_partnerName')) ?? stored.partnerName ?? '';
+    const branch = str(value('a_branch')) ?? stored.branch ?? '';
+    const customer = stored.customer ?? { name: '', nic: '', mobile: '', address: '' };
+    const vehicle = stored.vehicle ?? { category: '', make: '', model: '', year: 0, value: 0, usage: 'Private' as const, registrationNo: '', chassisNo: '', engineNo: '' };
+    const storedQuote = stored.quote;
+    const statusValue = value('status');
+    const status = isRequestStatus(statusValue) ? statusValue : stored.status ?? 'Quoting';
+    const mappedAgreement = value('e_agreement');
+    const agreement = mappedAgreement === 'Yes' || mappedAgreement === 'No' ? mappedAgreement : stored.agreement ?? 'Yes';
+    const customerMobile = str(value('b_customerMobile')) ?? customer.mobile;
+    const consentRounds = number(value('e_consentRound'), number(stored.consent?.rounds));
+    const consentResult = value('e_consentResult');
+    const referralReasons = (str(value('d_referralReasons')) ?? stored.referral?.reasons?.join('; ') ?? '')
+      .split(';').map((reason) => reason.trim()).filter(Boolean);
+    const storedReferral = stored.referral;
+    const referral = storedReferral
+      ? { ...storedReferral, reasons: referralReasons, disagreement: str(value('e_disagreement')) ?? storedReferral.disagreement }
+      : status === 'Referred' || referralReasons.length
+        ? {
+            source: agreement === 'No' ? 'customer' as const : 'rules' as const,
+            reasons: referralReasons,
+            disagreement: str(value('e_disagreement')),
+            referredAt: createdAt,
+            dueBy: createdAt
+          }
+        : undefined;
+    const createdByName = str(value('a_createdBy')) ?? stored.createdBy?.name ?? '';
+    const documents = Array.isArray(stored.documents) ? stored.documents : [
+      ['policy', 'Policy PDF', 'f_policyPdf'],
+      ['card', 'Insurance card', 'f_insuranceCard'],
+      ['qr', 'QR code', 'f_qrCode']
+    ].flatMap(([kind, name, designId]) => {
+      const url = str(value(designId!));
+      return url ? [{
+        kind: kind as GatewayRequest['documents'][number]['kind'],
+        name: name!,
+        size: 0,
+        url,
+        uploadedAt: updatedAt,
+        uploadedBy: createdByName
+      }] : [];
+    });
+    const policyTypeValue = value('a_policyType');
+    const usageValue = value('c_usage');
+    const plan = planCodeFrom(value('d_plan')) ?? planCodeFrom(storedQuote?.plan) ?? 'COMP';
+    const addOns = addOnCodes(value('d_addOns')).length
+      ? addOnCodes(value('d_addOns'))
+      : stored.addOns ?? storedQuote?.addOns?.map((addon) => addon.code) ?? [];
+    const masked = stored.consent?.maskedMobile ?? maskedMobile(customerMobile);
+
+    return {
+      ...stored,
+      requestNo,
+      cardId: str(row[this.cfg.viewColumns.cardId]) ?? stored.cardId,
+      quoteRecordId: str(value('d_quoteRecordId')) ?? stored.quoteRecordId,
+      createdAt,
+      updatedAt,
+      createdBy: { userCode: stored.createdBy?.userCode ?? '', name: createdByName },
+      partnerCode,
+      partnerName,
+      branch,
+      partnerEmail: str(value('a_partnerEmail')) ?? stored.partnerEmail,
+      partnerMobile: str(value('a_partnerMobile')) ?? stored.partnerMobile,
+      insurerEmail: str(value('d_insurerEmail')) ?? stored.insurerEmail,
+      bindingMethod: value('d_bindingMethod') === 'API' ? 'API' : value('d_bindingMethod') === 'Portal' ? 'Portal' : stored.bindingMethod,
+      product: (str(value('a_product')) as 'Motor' | undefined) ?? stored.product ?? 'Motor',
+      policyType: isPolicyType(policyTypeValue) ? policyTypeValue : stored.policyType ?? 'Individual',
+      prequal: stored.prequal ?? [],
+      driverAge: number(stored.driverAge),
+      claimsLast3Years: number(stored.claimsLast3Years),
+      vehicle: {
+        category: str(value('c_vehicleCategory')) ?? vehicle.category,
+        make: str(value('c_make')) ?? vehicle.make,
+        model: str(value('c_model')) ?? vehicle.model,
+        year: number(value('c_year'), vehicle.year),
+        value: number(value('c_value'), vehicle.value),
+        usage: isUsage(usageValue) ? usageValue : vehicle.usage,
+        registrationNo: str(value('c_registrationNo')) ?? vehicle.registrationNo,
+        chassisNo: str(value('c_chassisNo')) ?? vehicle.chassisNo,
+        engineNo: str(value('c_engineNo')) ?? vehicle.engineNo
+      },
+      customer: {
+        name: str(value('b_customerName')) ?? customer.name,
+        nic: str(value('b_customerNic')) ?? customer.nic,
+        mobile: customerMobile,
+        email: str(value('b_customerEmail')) ?? customer.email,
+        address: str(value('b_customerAddress')) ?? customer.address
+      },
+      finance: {
+        ...stored.finance,
+        reference: str(value('c_financeRef')) ?? stored.finance?.reference ?? ''
+      },
+      quote: this.quoteFromRow(row, storedQuote),
+      addOns,
+      agreement,
+      status,
+      referral,
+      consent: {
+        maskedMobile: masked,
+        rounds: consentRounds,
+        attemptsLeft: number(stored.consent?.attemptsLeft, 3),
+        sentAt: stored.consent?.sentAt,
+        verifiedAt: stored.consent?.verifiedAt,
+        result: consentResult === 'Verified' || consentResult === 'Failed' ? consentResult : stored.consent?.result
+      },
+      policyNo: str(value('f_policyNo')) ?? stored.policyNo,
+      timeline: Array.isArray(stored.timeline) ? stored.timeline : [],
+      documents
+    };
   }
 
   private async allRequests(): Promise<GatewayRequest[]> {
@@ -245,7 +518,7 @@ export class Wh24GatewayStore implements GatewayStore {
       endDate: p.endDate,
       premium: p.premium,
       paymentStatus: p.paymentStatus,
-      policyJson: JSON.stringify(p)
+      policyJson: compactJson('ds_policy policyJson', compactPolicy(p))
     });
   }
 
@@ -257,15 +530,61 @@ export class Wh24GatewayStore implements GatewayStore {
     }
   }
 
+  private policyFromRow(row: Record<string, unknown>, requests: Map<string, GatewayRequest>): Policy | null {
+    const f = this.cfg.fields.ds_policy;
+    const value = (designId: string) => row[f[designId]];
+    let stored: Partial<Policy> = {};
+    try {
+      stored = parseJson<Partial<Policy>>(value('policyJson'), 'policy JSON');
+    } catch {
+      console.warn('WorkHub24 ds_policy policyJson is unavailable; rebuilding the policy from mapped fields.');
+    }
+
+    const requestNo = str(value('requestNo')) ?? stored.requestNo ?? '';
+    const policyNo = str(value('policyNo')) ?? stored.policyNo ?? '';
+    if (!requestNo || !policyNo) {
+      console.warn('WorkHub24 ds_policy row is missing its request or policy number; it cannot be reconstructed.');
+      return null;
+    }
+    const request = requests.get(requestNo);
+    const startDate = str(value('startDate')) ?? stored.startDate ?? '';
+    const planCode = planCodeFrom(stored.planCode) ?? request?.quote.plan ?? 'COMP';
+    const issuedEvent = request?.timeline.find((event) => event.key === 'issued');
+    const paymentStatusValue = value('paymentStatus');
+
+    return {
+      ...stored,
+      policyNo,
+      recordId: str(row[this.cfg.viewColumns.recordId]) ?? stored.recordId,
+      requestNo,
+      insurerCode: str(value('insurerCode')) ?? stored.insurerCode ?? request?.quote.insurerCode ?? '',
+      insurerName: stored.insurerName ?? request?.quote.insurerName ?? '',
+      partnerCode: str(value('partnerCode')) ?? stored.partnerCode ?? request?.partnerCode ?? '',
+      partnerName: stored.partnerName ?? request?.partnerName ?? '',
+      branch: str(value('branch')) ?? stored.branch ?? request?.branch ?? '',
+      customerName: stored.customerName ?? request?.customer.name ?? '',
+      vehicle: stored.vehicle ?? (request ? `${request.vehicle.make} ${request.vehicle.model}`.trim() : ''),
+      registrationNo: stored.registrationNo ?? request?.vehicle.registrationNo ?? '',
+      plan: stored.plan ?? request?.quote.planName ?? PLAN_NAMES[planCode],
+      planCode,
+      premium: number(value('premium'), number(stored.premium)),
+      sumInsured: stored.sumInsured ?? request?.quote.sumInsured ?? null,
+      excess: number(stored.excess, number(request?.quote.excess)),
+      addOns: Array.isArray(stored.addOns) ? stored.addOns : request?.quote.addOns.map((addon) => addon.name) ?? [],
+      startDate,
+      endDate: str(value('endDate')) ?? stored.endDate ?? '',
+      paymentStatus: isPaymentStatus(paymentStatusValue) ? paymentStatusValue : stored.paymentStatus ?? 'Payment pending',
+      paymentDue: stored.paymentDue ?? dateFromStart(startDate),
+      documents: Array.isArray(stored.documents) ? stored.documents : request?.documents ?? [],
+      issuedAt: stored.issuedAt ?? issuedEvent?.at ?? request?.updatedAt ?? '',
+      issuedBy: stored.issuedBy ?? issuedEvent?.by ?? request?.createdBy.name ?? ''
+    };
+  }
+
   private async allPolicies(): Promise<Policy[]> {
-    return (await this.views.rows('policies')).flatMap((row) => {
-      try {
-        const p = parseJson<Policy>(row[this.cfg.fields.ds_policy.policyJson], 'policy JSON');
-        return [{ ...p, recordId: str(row[this.cfg.viewColumns.recordId]) ?? p.recordId }];
-      } catch {
-        return [];
-      }
-    });
+    const [rows, requests] = await Promise.all([this.views.rows('policies'), this.allRequests()]);
+    const requestsByNo = new Map(requests.map((request) => [request.requestNo, request]));
+    return rows.map((row) => this.policyFromRow(row, requestsByNo)).filter((policy): policy is Policy => policy !== null);
   }
 
   async getPolicy(policyNo: string) {
@@ -279,7 +598,7 @@ export class Wh24GatewayStore implements GatewayStore {
   // ---------- pricing versions (ds_pricing_version + WF-04) ----------
 
   private versionRecordFields(v: PricingVersion) {
-    return mapFields(this.cfg.fields.ds_pricing_version, { versionId: v.id, insurerCode: v.insurerCode, version: v.version, status: v.status, versionJson: JSON.stringify(v) });
+    return mapFields(this.cfg.fields.ds_pricing_version, { versionId: v.id, insurerCode: v.insurerCode, version: v.version, status: v.status, versionJson: compactJson('ds_pricing_version versionJson', compactPricingVersion(v)) });
   }
 
   private versionCardFields(v: PricingVersion) {
@@ -291,7 +610,7 @@ export class Wh24GatewayStore implements GatewayStore {
       testResult: `${v.test.passed} of ${v.test.total} passed`,
       uploadedBy: v.uploadedBy.name,
       approvedBy: v.approvedBy?.name ?? '',
-      versionJson: JSON.stringify(v)
+      versionJson: compactJson('WF-04 versionJson', compactPricingVersion(v))
     });
   }
 
@@ -310,12 +629,34 @@ export class Wh24GatewayStore implements GatewayStore {
 
   async listPricingVersions() {
     return (await this.views.rows('pricingVersions')).flatMap((row) => {
+      const f = this.cfg.fields.ds_pricing_version;
+      const value = (designId: string) => row[f[designId]];
+      let stored: Partial<PricingVersion> = {};
       try {
-        const v = parseJson<PricingVersion>(row[this.cfg.fields.ds_pricing_version.versionJson], 'version JSON');
-        return [{ ...v, recordId: str(row[this.cfg.viewColumns.recordId]) ?? v.recordId }];
+        stored = parseJson<Partial<PricingVersion>>(value('versionJson'), 'version JSON');
       } catch {
+        console.warn('WorkHub24 ds_pricing_version versionJson is unavailable; rebuilding the version from mapped fields.');
+      }
+      const id = str(value('versionId')) ?? stored.id;
+      if (!id) {
+        console.warn('WorkHub24 ds_pricing_version row has no versionId; it cannot be reconstructed.');
         return [];
       }
+      const status = value('status');
+      const insurerCode = str(value('insurerCode')) ?? stored.insurerCode ?? '';
+      return [{
+        ...stored,
+        id,
+        recordId: str(row[this.cfg.viewColumns.recordId]) ?? stored.recordId,
+        insurerCode,
+        insurerName: stored.insurerName ?? insurerCode,
+        version: str(value('version')) ?? stored.version ?? '',
+        fileName: stored.fileName ?? '',
+        uploadedBy: stored.uploadedBy ?? { userCode: '', name: 'Unknown' },
+        uploadedAt: stored.uploadedAt ?? '',
+        test: stored.test ?? { passed: 0, failed: 0, total: 0, largestChange: 'Stored test details unavailable', cases: [] },
+        status: isVersionStatus(status) ? status : isVersionStatus(stored.status) ? stored.status : 'Failed'
+      }];
     });
   }
 

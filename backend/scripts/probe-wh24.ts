@@ -14,6 +14,10 @@ interface FieldMap {
   fields: Record<string, string>;
 }
 
+interface GatewayFieldMap {
+  fields?: Record<string, Record<string, string>>;
+}
+
 interface ApiResponse {
   response: Response;
   body: string;
@@ -43,6 +47,7 @@ const clientId = process.env.WH24_CLIENT_ID!;
 const clientSecret = process.env.WH24_CLIENT_SECRET!;
 const grantType = process.env.WH24_GRANT_TYPE!;
 const fieldMap = JSON.parse(await readFile(new URL('../config/wf01-field-map.json', import.meta.url), 'utf8')) as FieldMap;
+const gatewayFieldMap = JSON.parse(await readFile(new URL('../config/gateway-wh24.json', import.meta.url), 'utf8')) as GatewayFieldMap;
 
 function field(designId: string): string {
   const key = fieldMap.fields[designId];
@@ -593,6 +598,60 @@ async function createPhase(): Promise<void> {
   console.log(`\nSubmit Broker Review on card ${cardId} with NO insurers, then run: npm run probe -- tasktest ${cardId}`);
 }
 
+async function jsonLimitPhase(): Promise<void> {
+  const requestJsonField = gatewayFieldMap.fields?.['WF-01']?.requestJson;
+  if (!requestJsonField || requestJsonField === 'TODO_FROM_REN') {
+    throw new Error('Fill fields.WF-01.requestJson in config/gateway-wh24.json before running the live JSON length probe.');
+  }
+
+  const create = await requestNoRetry(cardsPath, {
+    method: 'POST',
+    body: JSON.stringify({ title: `PROBE · requestJson length · ${new Date().toISOString()}`, ...testFields })
+  });
+  if (!create.response.ok) {
+    console.error(`WF-01 probe card create failed (${create.response.status}).`);
+    process.exitCode = 1;
+    return;
+  }
+  const created = parseJson(create.body, 'WF-01 probe create response');
+  const cardId = readCardId(created.id);
+  if (cardId === undefined) throw new Error('WF-01 probe create response did not contain a numeric card id.');
+
+  const requestedValue = 'x'.repeat(4_000);
+  const cardPath = `${cardsPath}/${cardId}`;
+  const write = await requestNoRetry(cardPath, {
+    method: 'PUT',
+    body: JSON.stringify({ [requestJsonField]: requestedValue })
+  });
+  if (!write.response.ok) {
+    console.error(`WF-01 requestJson probe write failed (${write.response.status}); test card id: ${cardId}.`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const read = await requestNoRetry(cardPath);
+  if (!read.response.ok) {
+    console.error(`WF-01 requestJson probe read failed (${read.response.status}); test card id: ${cardId}.`);
+    process.exitCode = 1;
+    return;
+  }
+  const card = parseJson(read.body, 'WF-01 probe GET response');
+  const nestedFields = card.fields;
+  const storedValue = card[requestJsonField] ??
+    (nestedFields && typeof nestedFields === 'object' && !Array.isArray(nestedFields)
+      ? (nestedFields as Record<string, unknown>)[requestJsonField]
+      : undefined);
+
+  console.log(`WF-01 JSON-limit test card: ${cardId}`);
+  console.log('requestJson requested length: 4000');
+  if (typeof storedValue !== 'string') {
+    console.log(`requestJson was not returned as text (type: ${storedValue === undefined ? 'missing' : typeof storedValue}).`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`requestJson stored length: ${storedValue.length}`);
+}
+
 function readTaskId(body: string): string {
   try {
     const parsed: unknown = JSON.parse(body);
@@ -954,6 +1013,8 @@ if (mode === 'wf02send') {
   }
 } else if (mode === 'create' && !rawId) {
   await createPhase();
+} else if (mode === 'jsonlimit' && !rawId) {
+  await jsonLimitPhase();
 } else if (mode === 'inspect' && rawId && /^\d+$/.test(rawId)) {
   await inspectPhase(Number(rawId));
 } else if (mode === 'complete' && rawId && /^\d+$/.test(rawId)) {
@@ -961,5 +1022,5 @@ if (mode === 'wf02send') {
 } else if (mode === 'tasktest' && rawId && /^\d+$/.test(rawId)) {
   await taskTestPhase(Number(rawId));
 } else {
-  throw new Error('Usage: npm run probe -- views | wf02fieldkeys [cardId] | wf02keys | create | inspect <id> | complete <cardId> | tasktest <id>');
+  throw new Error('Usage: npm run probe -- views | wf02fieldkeys [cardId] | wf02keys | create | jsonlimit | inspect <id> | complete <cardId> | tasktest <id>');
 }

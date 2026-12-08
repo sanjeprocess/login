@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { loadGatewayWh24Config, placeholdersLeft, TODO, type GatewayWh24Config } from '../src/gateway/wh24/gatewayConfig.js';
 import { Wh24Rest } from '../src/gateway/wh24/rest.js';
@@ -96,6 +96,161 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
       'id:fields.WF-01.d_insurerEmail': 'quotes@insurer-a.lk',
       'id:fields.WF-01.d_bindingMethod': 'Portal'
     });
+    const requestJson = calls[2].body['id:fields.WF-01.requestJson'];
+    expect(typeof requestJson).toBe('string');
+    expect(requestJson.length).toBeLessThan(2_000);
+    expect(JSON.parse(requestJson)).not.toHaveProperty('vehicle');
+  });
+
+  it('warns about oversized compact JSON without logging its contents', async () => {
+    const { fn, calls } = fakeFetch(() => ({ body: { id: 1234 } }));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const request = sample({
+        timeline: [{ key: 'event', label: 'Customer event', at: '2026-12-08T04:00:00.000Z', detail: 'Customer detail must not be logged.' }],
+        documents: [{ kind: 'other', name: 'probe.txt', size: 1, url: `https://wh24.example/${'x'.repeat(2_100)}`, uploadedAt: '2026-12-08T04:00:00.000Z', uploadedBy: 'Nadeesha Fernando' }]
+      });
+      await new Wh24GatewayStore(rest(fn), filledConfig()).createRequest(request);
+      const update = calls.find((call) => call.method === 'PUT')!;
+      const json = update.body['id:fields.WF-01.requestJson'];
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/WF-01 requestJson JSON is \d+ characters/));
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('Customer detail must not be logged');
+      expect(JSON.parse(json).timeline[0]).not.toHaveProperty('detail');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('rebuilds missing or truncated request JSON from WF-01 mapped fields', async () => {
+    const cfg = filledConfig();
+    const f = cfg.fields['WF-01'];
+    const mapped = (requestNo: string, requestJson?: string) => ({
+      [f.requestNo]: requestNo,
+      [f.status]: 'Awaiting consent',
+      [f.requestJson]: requestJson,
+      [f.a_partnerCode]: 'FP-01',
+      [f.a_partnerName]: 'Northgate Finance PLC',
+      [f.a_branch]: 'Colombo 02',
+      [f.a_createdBy]: 'Nadeesha Fernando',
+      [f.a_partnerEmail]: 'nadeesha.fernando@northgate.lk',
+      [f.a_partnerMobile]: '+94770000001',
+      [f.a_product]: 'Motor',
+      [f.a_policyType]: 'Individual',
+      [f.b_customerName]: 'Kasun Perera',
+      [f.b_customerNic]: '199012345678',
+      [f.b_customerMobile]: '+94774567123',
+      [f.b_customerAddress]: 'Kandy',
+      [f.c_vehicleCategory]: 'Motor car',
+      [f.c_make]: 'Toyota',
+      [f.c_model]: 'Aqua',
+      [f.c_year]: '2019',
+      [f.c_value]: '8000000',
+      [f.c_usage]: 'Private',
+      [f.c_registrationNo]: 'CAB-4521',
+      [f.c_chassisNo]: 'NHP10',
+      [f.c_engineNo]: '1NZ',
+      [f.c_financeRef]: 'LF/1',
+      [f.d_insurerCode]: 'INS-A',
+      [f.d_insurerName]: 'Insurer A',
+      [f.d_insurerEmail]: 'quotes@insurer-a.lk',
+      [f.d_bindingMethod]: 'Portal',
+      [f.d_plan]: 'Comprehensive',
+      [f.d_premium]: '240565',
+      [f.d_sumInsured]: '8000000',
+      [f.d_addOns]: 'SRCC, PA',
+      [f.e_agreement]: 'Yes',
+      [f.e_consentRound]: '1',
+      [f.f_policyPdf]: 'https://wh24.example/policy.pdf',
+      [cfg.viewColumns.cardId]: requestNo.endsWith('1234') ? '1234' : '1235'
+    });
+    const { fn } = fakeFetch(() => ({ body: [
+      mapped('IBG-2026-01234', '{"truncated":'),
+      mapped('IBG-2026-01235')
+    ] }));
+    const store = new Wh24GatewayStore(rest(fn), cfg);
+    const requests = await store.listRequests({ kind: 'asib' });
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toMatchObject({
+      requestNo: 'IBG-2026-01234',
+      status: 'Awaiting consent',
+      partnerEmail: 'nadeesha.fernando@northgate.lk',
+      customer: { name: 'Kasun Perera', nic: '199012345678' },
+      vehicle: { make: 'Toyota', model: 'Aqua', year: 2019, registrationNo: 'CAB-4521' },
+      quote: { insurerCode: 'INS-A', insurerName: 'Insurer A', plan: 'COMP', final: 240565, sumInsured: 8000000 },
+      consent: { rounds: 1 }
+    });
+    expect(requests[0].documents).toMatchObject([{ kind: 'policy', url: 'https://wh24.example/policy.pdf' }]);
+  });
+
+  it('rebuilds a truncated policy JSON from ds_policy and its WF-01 request', async () => {
+    const cfg = filledConfig();
+    const p = cfg.fields.ds_policy;
+    const request = sample({
+      status: 'Policy issued',
+      timeline: [{ key: 'issued', label: 'Policy issued', at: '2026-12-08T05:00:00.000Z', by: 'Dilani Wickramasinghe' }]
+    });
+    const { fn } = fakeFetch((call) => call.url.includes('views.policies')
+      ? { body: [{
+          [p.policyNo]: 'A/MV/26/000101',
+          [p.requestNo]: request.requestNo,
+          [p.insurerCode]: 'INS-A',
+          [p.partnerCode]: 'FP-01',
+          [p.branch]: 'Colombo 02',
+          [p.startDate]: '2026-12-10',
+          [p.endDate]: '2027-12-09',
+          [p.premium]: '240565',
+          [p.paymentStatus]: 'Payment pending',
+          [p.policyJson]: '{"cut off":',
+          [cfg.viewColumns.recordId]: '88'
+        }] }
+      : { body: [requestRow(request)] });
+    const store = new Wh24GatewayStore(rest(fn), cfg);
+    const [policy] = await store.listPolicies({ kind: 'asib' });
+
+    expect(policy).toMatchObject({
+      policyNo: 'A/MV/26/000101',
+      recordId: '88',
+      requestNo: request.requestNo,
+      insurerCode: 'INS-A',
+      insurerName: 'Insurer A',
+      partnerCode: 'FP-01',
+      customerName: 'Kasun Perera',
+      vehicle: 'Toyota Aqua',
+      registrationNo: 'CAB-4521',
+      planCode: 'COMP',
+      premium: 240565,
+      startDate: '2026-12-10',
+      endDate: '2027-12-09',
+      paymentDue: '2027-01-10',
+      issuedBy: 'Dilani Wickramasinghe'
+    });
+  });
+
+  it('rebuilds pricing version rows from ds_pricing_version fields when versionJson is missing', async () => {
+    const cfg = filledConfig();
+    const f = cfg.fields.ds_pricing_version;
+    const { fn } = fakeFetch(() => ({ body: [{
+      [f.versionId]: 'v2-id',
+      [f.insurerCode]: 'INS-A',
+      [f.version]: 'INS-A-v2',
+      [f.status]: 'Testing',
+      [f.versionJson]: '',
+      [cfg.viewColumns.recordId]: '92'
+    }] }));
+    const store = new Wh24GatewayStore(rest(fn), cfg);
+    const [version] = await store.listPricingVersions();
+
+    expect(version).toMatchObject({
+      id: 'v2-id',
+      recordId: '92',
+      insurerCode: 'INS-A',
+      insurerName: 'INS-A',
+      version: 'INS-A-v2',
+      status: 'Testing',
+      uploadedBy: { name: 'Unknown' },
+      test: { passed: 0, failed: 0, total: 0 }
+    });
   });
 
   it('reads one request with GET card by id, not a view', async () => {
@@ -153,7 +308,12 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
   });
 
   it('never gives an insurer another insurer\'s quotes; a partner gets only its own requests\' quotes', async () => {
-    const quoteRow = (requestNo: string, insurerCode: string) => ({ 'id:fields.ds_quote.requestNo': requestNo, 'id:fields.ds_quote.insurerCode': insurerCode, 'id:fields.ds_quote.premium': '240565' });
+    const quoteRow = (requestNo: string, insurerCode: string) => ({
+      'id:fields.ds_quote.requestNo': requestNo,
+      'id:fields.ds_quote.insurerCode': insurerCode,
+      'id:fields.ds_quote.premium': '240565',
+      'id:fields.ds_quote.breakdownJson': '{"truncated":'
+    });
     const { fn } = fakeFetch((c) => ({
       body: c.url.includes('views.quotes')
         ? [quoteRow('IBG-2026-01234', 'INS-A'), quoteRow('IBG-2026-01235', 'INS-B'), quoteRow('IBG-2026-01236', 'INS-C')]
