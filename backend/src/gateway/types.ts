@@ -1,5 +1,5 @@
 import type { QuoteBreakdown } from './insurers/adapter.js';
-import type { AddOnCode, MotorRates, PlanCode, PolicyType, Usage } from './pricing/motorRating.js';
+import type { AddOnCode, PlanCode, PolicyType, Usage } from './pricing/motorRating.js';
 
 /** WF-01 status values (the card's status field). "Quoting" is a priced quote not yet submitted. */
 export type RequestStatus = 'Quoting' | 'Awaiting consent' | 'Referred' | 'Binding' | 'Policy issued' | 'Declined' | 'Expired';
@@ -116,6 +116,10 @@ export interface GatewayRequest {
   partnerCode: string;
   partnerName: string;
   branch: string;
+  partnerEmail?: string;
+  partnerMobile?: string;
+  insurerEmail?: string;
+  bindingMethod?: 'API' | 'Portal';
   product: 'Motor';
   policyType: PolicyType;
   prequal: boolean[];
@@ -187,9 +191,9 @@ export interface PricingVersion {
   version: string;
   fileName: string;
   fileUrl?: string;
+  fileRef?: string;
   uploadedBy: { userCode: string; name: string };
   uploadedAt: string;
-  rates: MotorRates;
   test: { passed: number; failed: number; total: number; largestChange: string; cases: PricingTestCase[] };
   status: PricingVersionStatus;
   approvedBy?: { userCode: string; name: string };

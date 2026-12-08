@@ -49,7 +49,7 @@ export class FakeWorkHub24Client implements WorkHub24Client {
         active: 'Yes',
         email: 'dilani.w@insurer-a.lk',
         iD: 1,
-        insurerCode: 'INSA',
+        insurerCode: 'INS-A',
         mobile: '+94770000002',
         name: 'Dilani Wickramasinghe',
         userCode: 'IU-01'
@@ -58,7 +58,7 @@ export class FakeWorkHub24Client implements WorkHub24Client {
         active: 'Yes',
         email: 'dilan.j@insurer-b.lk',
         iD: 2,
-        insurerCode: 'INSB',
+        insurerCode: 'INS-B',
         mobile: '+94770000005',
         name: 'Dilan Jayasuriya',
         userCode: 'IU-02'
@@ -72,15 +72,16 @@ export class FakeWorkHub24Client implements WorkHub24Client {
     ]);
 
     this.datastores.set('ds_insurer', [
-      { active: 'Yes', apiUrl: '', connectionType: 'Webform', contactEmail: 'quotes@insurer-a.lk', iD: 1, insurerCode: 'INSA', name: 'Insurer A' },
-      { active: 'Yes', apiUrl: '', connectionType: 'Webform', contactEmail: 'quotes@insurer-b.lk', iD: 2, insurerCode: 'INSB', name: 'Insurer B' }
+      { active: 'Yes', apiUrl: '', connectionType: 'Webform', contactEmail: 'quotes@insurer-a.lk', iD: 1, insurerCode: 'INS-A', name: 'Insurer A' },
+      { active: 'Yes', apiUrl: '', connectionType: 'Webform', contactEmail: 'quotes@insurer-b.lk', iD: 2, insurerCode: 'INS-B', name: 'Insurer B' },
+      { active: 'Yes', apiUrl: '', connectionType: 'Webform', contactEmail: 'quotes@insurer-c.lk', iD: 3, insurerCode: 'INS-C', name: 'Insurer C' }
     ]);
 
     const packageRow = (row: Record<string, string>) => ({ iD: 0, status: 'Active', sourceRequestNo: null, ...row });
     this.datastores.set('ds_package', [
       packageRow({
         packageRef: 'A-COMP-STD',
-        insurerCode: 'INSA',
+        insurerCode: 'INS-A',
         insurerName: 'Insurer A',
         name: 'A-COMP-STD',
         vehicleCategory: 'Motor car',
@@ -96,7 +97,7 @@ export class FakeWorkHub24Client implements WorkHub24Client {
       }),
       packageRow({
         packageRef: 'A-COMP-PLUS',
-        insurerCode: 'INSA',
+        insurerCode: 'INS-A',
         insurerName: 'Insurer A',
         name: 'A-COMP-PLUS',
         vehicleCategory: 'Motor car',
@@ -112,7 +113,7 @@ export class FakeWorkHub24Client implements WorkHub24Client {
       }),
       packageRow({
         packageRef: 'B-COMP-01',
-        insurerCode: 'INSB',
+        insurerCode: 'INS-B',
         insurerName: 'Insurer B',
         name: 'B-COMP-01',
         vehicleCategory: 'Motor car',

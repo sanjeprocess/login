@@ -32,6 +32,7 @@
   "tasks": {
     "WF-01": {
       "consent": "Awaiting OTP Verification",
+      "consentSend": "Awaiting Consent Send",
       "binding": "Binding Approval",
       "upload": "Awaiting Policy Upload"
     },
@@ -51,6 +52,8 @@
       "a_partnerName": "TODO_FROM_REN",
       "a_branch": "TODO_FROM_REN",
       "a_createdBy": "TODO_FROM_REN",
+      "a_partnerEmail": "TODO_FROM_REN",
+      "a_partnerMobile": "TODO_FROM_REN",
       "a_product": "TODO_FROM_REN",
       "a_policyType": "TODO_FROM_REN",
       "b_customerName": "TODO_FROM_REN",
@@ -70,7 +73,9 @@
       "c_financeRef": "TODO_FROM_REN",
       "d_insurerCode": "TODO_FROM_REN",
       "d_insurerName": "TODO_FROM_REN",
+      "d_insurerEmail": "TODO_FROM_REN",
       "d_plan": "TODO_FROM_REN",
+      "d_bindingMethod": "TODO_FROM_REN",
       "d_premium": "TODO_FROM_REN",
       "d_sumInsured": "TODO_FROM_REN",
       "d_addOns": "TODO_FROM_REN",
@@ -151,7 +156,8 @@
       "bindingMethod": "TODO_FROM_REN",
       "quoteApiUrl": "TODO_FROM_REN",
       "acceptReferrals": "TODO_FROM_REN",
-      "referralHours": "TODO_FROM_REN"
+      "referralHours": "TODO_FROM_REN",
+      "contactEmail": "TODO_FROM_REN"
     }
   }
 }

@@ -110,7 +110,7 @@ function getSessionUser(req: Request): { name: string; email: string } {
 }
 
 function insurerCode(insurer: string): string {
-  const code = insurer.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const code = insurer.replace(/[^A-Za-z0-9-]/g, '').toUpperCase();
   if (!code) throw new Error('Insurer name cannot be converted to a package reference code.');
   return code;
 }

@@ -16,7 +16,7 @@ export interface GatewayWh24Config {
   /** Row id columns the views return: WF-01/WF-03 card id, datastore record id. */
   viewColumns: Record<'cardId' | 'recordId', string>;
   tasks: {
-    'WF-01': { consent: string; binding: string; upload: string };
+    'WF-01': { consent: string; consentSend: string; binding: string; upload: string };
     'WF-03': { review: string };
     'WF-04': { approve: string };
   };

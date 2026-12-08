@@ -14,16 +14,18 @@
  * Never prints secrets, sign-in or consent codes, or full mobile numbers.
  */
 import request from 'supertest';
+import { readFile } from 'node:fs/promises';
 
 import { createApp, createGatewayStore } from '../src/app.js';
 import { config } from '../src/config.js';
-import { InsurerRegistry } from '../src/gateway/insurers/registry.js';
+import { DEFAULT_PRICING_WORKBOOK, InsurerRegistry } from '../src/gateway/insurers/registry.js';
 import { GatewayService } from '../src/gateway/service.js';
 import { loadGatewayWh24Config, placeholdersLeft } from '../src/gateway/wh24/gatewayConfig.js';
 import { Wh24Rest } from '../src/gateway/wh24/rest.js';
 import { FakeWorkHub24Client } from '../src/wh24/fakeClient.js';
 import { HttpWorkHub24Client } from '../src/wh24/httpClient.js';
 import { MemoryOffersRepository, MemoryOtpAttemptsRepository } from '../src/services/offersStore.js';
+import { getChallengeCardId } from '../src/auth/loginChallenges.js';
 
 const live = config.GATEWAY_MODE === 'wh24';
 if (live) {
@@ -40,7 +42,7 @@ if (live) {
 
 const PARTNER = process.env.E2E_PARTNER ?? 'FU-01';
 const INSURER = process.env.E2E_INSURER ?? 'IU-01';
-const INSURER_CODE = process.env.E2E_INSURER_CODE ?? 'INSA';
+const INSURER_CODE = process.env.E2E_INSURER_CODE ?? 'INS-A';
 
 // Mock mode keeps the consent code in memory for the script; it is never printed.
 let lastConsentCode = '';
@@ -73,18 +75,22 @@ function expectStatus(res: request.Response, status: number, what: string) {
 }
 
 /** The sign-in code, read back from the WF-02 card the backend created (what the SMS carries). */
-async function wf02Code(): Promise<string> {
+async function wf02Code(challengeId: string): Promise<string> {
+  const cardId = getChallengeCardId(challengeId);
+  if (!cardId) throw new Error('WF-02 card id is unavailable for this sign-in challenge.');
   if (directory instanceof FakeWorkHub24Client) {
-    const cards = Array.from((directory as unknown as { items: Map<string, { workflow: string; fields: Record<string, unknown> }> }).items.values()).filter((c) => c.workflow === 'WF-02');
-    return String(cards.at(-1)?.fields.oTPCode ?? '');
+    const card = (directory as unknown as { items: Map<string, { workflow: string; fields: Record<string, unknown> }> }).items.get(cardId);
+    if (!card || card.workflow !== 'WF-02') throw new Error('WF-02 sign-in card was not found.');
+    return String(card.fields.oTPCode ?? '');
   }
-  throw new Error('Live sign-in code lookup: read the newest WF-02 card (see scripts/e2e-wh24.ts codeFromNewestWf02).');
+  const card = await rest!.getCard(config.WH24_WF02_ID, cardId);
+  return String(card.oTPCode ?? '');
 }
 
 async function signIn(userCode: string, next: string): Promise<string> {
   const sent = await request(app).post('/api/auth/request-otp').send({ mode: 'emp', value: userCode, next });
   expectStatus(sent, 200, 'request-otp');
-  const verified = await request(app).post('/api/auth/verify-otp').send({ challengeId: sent.body.challengeId, code: await wf02Code() });
+  const verified = await request(app).post('/api/auth/verify-otp').send({ challengeId: sent.body.challengeId, code: await wf02Code(sent.body.challengeId) });
   expectStatus(verified, 200, 'verify-otp');
   return verified.body.token as string;
 }
@@ -116,11 +122,30 @@ async function main() {
   });
 
   await step('Price (POST /api/quotes/price)', async () => {
+    let uploadedVersion = '';
+    if (!live) {
+      const uploader = await signIn(process.env.E2E_ASIB_UPLOADER ?? 'AU-01', '/a/pricing');
+      const workbook = await readFile(DEFAULT_PRICING_WORKBOOK);
+      const upload = await request(app).post('/api/pricing-versions').set(auth(uploader))
+        .field('insurerCode', 'INS-A')
+        .field('version', `INS-A-e2e-${Date.now()}`)
+        .attach('file', workbook, { filename: 'Insurer_A_Motor_Pricing.xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      expectStatus(upload, 200, 'pricing workbook upload');
+      if (upload.body.status !== 'Testing' || upload.body.test.failed !== 0) throw new Error('Insurer A workbook did not pass all 12 tests.');
+      uploadedVersion = upload.body.version;
+
+      const approver = await signIn(process.env.E2E_ASIB_APPROVER ?? 'AU-02', '/a/pricing');
+      const approval = await request(app).post(`/api/pricing-versions/${upload.body.id}/approve`).set(auth(approver)).send({ decision: 'approve' });
+      expectStatus(approval, 200, 'pricing workbook approval');
+      if (approval.body.status !== 'Live') throw new Error('Insurer A workbook did not become Live.');
+    }
+
     const res = await request(app).post('/api/quotes/price').set(auth(partner)).send(quote);
     expectStatus(res, 200, 'price');
     const mine = res.body.quotes.find((q: { insurerCode: string; plan: string }) => q.insurerCode === INSURER_CODE && q.plan === 'COMP');
     if (!mine) throw new Error(`no ${INSURER_CODE} Comprehensive quote`);
-    return `${res.body.quotes.length} quotes; ${mine.insurerName} Comprehensive LKR ${mine.final.toLocaleString('en-US')} (${mine.pricingVersion})`;
+    if (uploadedVersion && mine.pricingVersion !== uploadedVersion) throw new Error('Price did not use the newly approved workbook version.');
+    return `${res.body.quotes.length} quotes; ${mine.insurerName} Comprehensive LKR ${mine.final.toLocaleString('en-US')} (${mine.pricingVersion})${uploadedVersion ? ' · uploaded and approved in this run' : ''}`;
   });
 
   await step('Submit (POST /api/requests)', async () => {

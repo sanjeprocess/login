@@ -11,7 +11,7 @@ export interface InsurerConfig {
   pricingMethod: PricingMethod;
   bindingMethod: BindingMethod;
   pricingVersion: string;
-  rates: { compPoints: number; policyFee: number };
+  contactEmail: string;
   acceptReferrals: boolean;
   referralHours: number;
   /** Insurer quote API (API pricing only). Called from the backend, never from WorkHub24. */

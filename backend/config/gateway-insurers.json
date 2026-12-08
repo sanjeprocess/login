@@ -1,15 +1,15 @@
 {
-  "_comment": "Demo insurers for the gateway (mock mode and until Ren's ds_insurer rows exist). Codes match the insurer users' insurerCode. rates: comprehensive rate change in percentage points against Insurer_A_Motor_Pricing.xlsx, and the policy fee.",
+  "_comment": "Insurer metadata for the gateway. Pricing comes from the approved workbook version for each insurer; codes match ds_insurer and insurer-user rows.",
   "insurers": [
     {
-      "code": "INSA",
+      "code": "INS-A",
       "name": "Insurer A",
       "active": true,
       "products": "Motor, Travel, Fire",
       "pricingMethod": "Macro",
       "bindingMethod": "Portal",
       "pricingVersion": "INS-A-v1",
-      "rates": { "compPoints": 0, "policyFee": 500 },
+      "contactEmail": "quotes@insurer-a.lk",
       "acceptReferrals": true,
       "referralHours": 4,
       "quoteApiUrl": "",
@@ -21,14 +21,14 @@
       }
     },
     {
-      "code": "INSB",
+      "code": "INS-B",
       "name": "Insurer B",
       "active": true,
       "products": "Motor, Personal Accident",
       "pricingMethod": "Macro",
       "bindingMethod": "Portal",
       "pricingVersion": "INS-B-v1",
-      "rates": { "compPoints": 0.2, "policyFee": 750 },
+      "contactEmail": "quotes@insurer-b.lk",
       "acceptReferrals": true,
       "referralHours": 4,
       "quoteApiUrl": "",
@@ -40,14 +40,14 @@
       }
     },
     {
-      "code": "INSC",
+      "code": "INS-C",
       "name": "Insurer C",
       "active": true,
       "products": "Motor, Fire, Travel",
       "pricingMethod": "Macro",
       "bindingMethod": "Portal",
       "pricingVersion": "INS-C-v1",
-      "rates": { "compPoints": -0.1, "policyFee": 600 },
+      "contactEmail": "quotes@insurer-c.lk",
       "acceptReferrals": true,
       "referralHours": 4,
       "quoteApiUrl": "",

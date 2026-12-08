@@ -209,7 +209,7 @@ describe('Insurer workspace', () => {
     const table = await screen.findByRole('table', {}, SLOW);
     expect(within(table).queryByText('Nuwan Jayawardena')).not.toBeInTheDocument();
     const all = await ibg.listRequests('mock-login-insurer-IU-02-1');
-    expect(all.every((r) => r.quote.insurerCode === 'INSB')).toBe(true);
+    expect(all.every((r) => r.quote.insurerCode === 'INS-B')).toBe(true);
     await expect(ibg.getRequest('mock-login-insurer-IU-02-1', `IBG-${new Date().getFullYear()}-01483`)).rejects.toThrow('Request not found.');
   });
 
@@ -230,9 +230,8 @@ describe('ASIB workspace', () => {
   it('pricing versions: the uploader cannot approve; a second person can', async () => {
     signInAs('AU-01');
     const first = renderApp('/a/pricing', { seed: false });
-    await first.user.click(await screen.findByRole('button', { name: /upload macro/i }, SLOW));
+    await first.user.click(await screen.findByRole('button', { name: /upload workbook/i }, SLOW));
     await type(first.user, /^version$/i, 'INS-A-v2');
-    await type(first.user, /comprehensive rate change/i, '0.1');
     await first.user.upload(screen.getByLabelText('Rating workbook'), new File(['x'], 'Insurer_A_v2.xlsx'));
     await first.user.click(screen.getByRole('button', { name: /upload and test/i }));
     expect(await screen.findByText(/12 of 12 test cases passed/, {}, SLOW)).toBeInTheDocument();

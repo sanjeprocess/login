@@ -52,6 +52,8 @@ export class Wh24GatewayStore implements GatewayStore {
       a_partnerName: r.partnerName,
       a_branch: r.branch,
       a_createdBy: r.createdBy.name,
+      a_partnerEmail: r.partnerEmail ?? '',
+      a_partnerMobile: r.partnerMobile ?? '',
       a_product: r.product,
       a_policyType: r.policyType,
       b_customerName: r.customer.name,
@@ -71,7 +73,9 @@ export class Wh24GatewayStore implements GatewayStore {
       c_financeRef: r.finance.reference,
       d_insurerCode: r.quote.insurerCode,
       d_insurerName: r.quote.insurerName,
+      d_insurerEmail: r.insurerEmail ?? '',
       d_plan: r.quote.planName,
+      d_bindingMethod: r.bindingMethod ?? 'Portal',
       d_premium: r.referral?.revisedPremium ?? r.quote.final,
       d_sumInsured: r.quote.sumInsured ?? 0,
       d_addOns: r.addOns.join(', '),
@@ -177,6 +181,17 @@ export class Wh24GatewayStore implements GatewayStore {
     }
   }
 
+  async completeInitialConsentSend(request: GatewayRequest, comment: string) {
+    await this.completeTask({
+      workflow: 'WF-01',
+      ref: request.requestNo,
+      taskName: this.cfg.tasks['WF-01'].consentSend,
+      action: 'DONE',
+      comment,
+      fields: {}
+    });
+  }
+
   // ---------- tasks ----------
 
   private async cardFor(task: TaskCompletion): Promise<string> {
@@ -272,7 +287,7 @@ export class Wh24GatewayStore implements GatewayStore {
       versionId: v.id,
       insurerCode: v.insurerCode,
       version: v.version,
-      fileUrl: v.fileUrl ?? '',
+      fileUrl: v.fileRef ?? v.fileUrl ?? '',
       testResult: `${v.test.passed} of ${v.test.total} passed`,
       uploadedBy: v.uploadedBy.name,
       approvedBy: v.approvedBy?.name ?? '',
@@ -356,6 +371,7 @@ export class Wh24GatewayStore implements GatewayStore {
         ...(pricing === 'API' || pricing === 'Macro' ? { pricingMethod: pricing } : {}),
         ...(binding === 'API' || binding === 'Portal' ? { bindingMethod: binding } : {}),
         quoteApiUrl: str(row[f.quoteApiUrl]) ?? '',
+        contactEmail: str(row[f.contactEmail]),
         acceptReferrals: yes(row[f.acceptReferrals]),
         ...(Number(row[f.referralHours]) > 0 ? { referralHours: Number(row[f.referralHours]) } : {})
       };

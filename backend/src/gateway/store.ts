@@ -18,7 +18,7 @@ export interface StoredQuote {
 }
 
 /** Insurer settings ASIB edits (ds_insurer). */
-export type InsurerSettingsPatch = Partial<Pick<InsurerConfig, 'name' | 'active' | 'pricingMethod' | 'bindingMethod' | 'quoteApiUrl' | 'acceptReferrals' | 'referralHours'>>;
+export type InsurerSettingsPatch = Partial<Pick<InsurerConfig, 'name' | 'active' | 'pricingMethod' | 'bindingMethod' | 'contactEmail' | 'quoteApiUrl' | 'acceptReferrals' | 'referralHours'>>;
 
 export type GatewayWorkflow = 'WF-01' | 'WF-03' | 'WF-04';
 export type TaskAction = 'DONE' | 'APPROVED' | 'REJECTED';
@@ -52,6 +52,7 @@ export interface GatewayStore {
   saveRequest(request: GatewayRequest): Promise<void>;
   /** Writes the customer's consent code to the WF-01 card (WorkHub24 sends the SMS). No-op in mock mode. */
   writeConsentCode(request: GatewayRequest, code: string): Promise<void>;
+  completeInitialConsentSend(request: GatewayRequest, comment: string): Promise<void>;
   completeTask(task: TaskCompletion): Promise<void>;
 
   createPolicy(policy: Policy): Promise<void>;
@@ -143,6 +144,10 @@ export class MemoryGatewayStore implements GatewayStore {
 
   async writeConsentCode(_request: GatewayRequest, _code: string) {
     // Mock mode sends nothing; the code is never stored in clear.
+  }
+
+  async completeInitialConsentSend(request: GatewayRequest, comment: string) {
+    this.tasks.push({ workflow: 'WF-01', ref: request.requestNo, taskName: 'Awaiting Consent Send', action: 'DONE', comment, fields: {} });
   }
 
   async completeTask(task: TaskCompletion) {

@@ -96,6 +96,10 @@ export interface GatewayRequest {
   partnerCode: string;
   partnerName: string;
   branch: string;
+  partnerEmail?: string;
+  partnerMobile?: string;
+  insurerEmail?: string;
+  bindingMethod?: 'API' | 'Portal';
   product: 'Motor';
   policyType: 'Individual' | 'Corporate';
   prequal: boolean[];
@@ -177,6 +181,7 @@ export interface InsurerSettings {
   pricingMethod: 'API' | 'Macro';
   bindingMethod: 'API' | 'Portal';
   pricingVersion: string;
+  contactEmail?: string;
   acceptReferrals: boolean;
   referralHours: number;
   quoteApiUrl: string;
@@ -244,6 +249,6 @@ export interface IbgApi {
   updateInsurer(token: string, code: string, patch: Partial<Pick<InsurerSettings, 'pricingMethod' | 'bindingMethod' | 'quoteApiUrl' | 'acceptReferrals' | 'referralHours'>>): Promise<InsurerSettings>;
   listAudit(token: string): Promise<AuditEntry[]>;
   listPricingVersions(token: string): Promise<PricingVersion[]>;
-  uploadPricingVersion(token: string, input: { insurerCode: string; version: string; compPoints?: number; policyFee?: number; file: File }): Promise<PricingVersion>;
+  uploadPricingVersion(token: string, input: { insurerCode: string; version: string; file: File }): Promise<PricingVersion>;
   approvePricingVersion(token: string, id: string, input: { decision: 'approve' | 'reject'; comment?: string }): Promise<PricingVersion>;
 }

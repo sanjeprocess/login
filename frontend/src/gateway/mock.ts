@@ -15,8 +15,8 @@ import type {
 } from './types';
 
 /*
- * In-browser gateway for mock mode and tests. The rating below is a compact copy of
- * backend/src/gateway/pricing/motorRating.ts for demos only; the backend is the source of truth.
+ * In-browser gateway for mock mode and tests. Its illustrative rating is local to the demo;
+ * backend quotes use the insurer's uploaded workbook.
  */
 
 export const MOCK_GATEWAY = {
@@ -51,9 +51,9 @@ interface MockInsurer extends InsurerSettings {
 
 const tpEx = ['Any damage to own vehicle', 'Driver injury'];
 const INSURERS: MockInsurer[] = [
-  { code: 'INSA', name: 'Insurer A', active: true, products: 'Motor, Travel, Fire', pricingMethod: 'Macro', bindingMethod: 'Portal', pricingVersion: 'INS-A-v1', acceptReferrals: true, referralHours: 4, quoteApiUrl: '', compPoints: 0, fee: 500, excess: { COMP: 30000, TPFT: 15000, TP: 0 }, exclusions: { COMP: ['Racing, rallies and speed tests', 'Unlicensed drivers'], TPFT: ['Accidental damage to own vehicle', 'Fire from electrical fault'], TP: tpEx } },
-  { code: 'INSB', name: 'Insurer B', active: true, products: 'Motor, Personal Accident', pricingMethod: 'Macro', bindingMethod: 'Portal', pricingVersion: 'INS-B-v1', acceptReferrals: true, referralHours: 4, quoteApiUrl: '', compPoints: 0.2, fee: 750, excess: { COMP: 25000, TPFT: 20000, TP: 0 }, exclusions: { COMP: ['Driving under the influence', 'Wear, tear and mechanical breakdown'], TPFT: ['Accidental damage to own vehicle', 'Partial theft'], TP: tpEx } },
-  { code: 'INSC', name: 'Insurer C', active: true, products: 'Motor, Fire, Travel', pricingMethod: 'Macro', bindingMethod: 'Portal', pricingVersion: 'INS-C-v1', acceptReferrals: true, referralHours: 4, quoteApiUrl: '', compPoints: -0.1, fee: 600, excess: { COMP: 40000, TPFT: 20000, TP: 0 }, exclusions: { COMP: ['Hybrid battery older than 8 years', 'Driving outside Sri Lanka'], TPFT: ['Accidental damage to own vehicle', 'Theft of accessories only'], TP: tpEx } },
+  { code: 'INS-A', name: 'Insurer A', active: true, products: 'Motor, Travel, Fire', pricingMethod: 'Macro', bindingMethod: 'Portal', pricingVersion: 'INS-A-v1', acceptReferrals: true, referralHours: 4, quoteApiUrl: '', compPoints: 0, fee: 500, excess: { COMP: 30000, TPFT: 15000, TP: 0 }, exclusions: { COMP: ['Racing, rallies and speed tests', 'Unlicensed drivers'], TPFT: ['Accidental damage to own vehicle', 'Fire from electrical fault'], TP: tpEx } },
+  { code: 'INS-B', name: 'Insurer B', active: true, products: 'Motor, Personal Accident', pricingMethod: 'Macro', bindingMethod: 'Portal', pricingVersion: 'INS-B-v1', acceptReferrals: true, referralHours: 4, quoteApiUrl: '', compPoints: 0.2, fee: 750, excess: { COMP: 25000, TPFT: 20000, TP: 0 }, exclusions: { COMP: ['Driving under the influence', 'Wear, tear and mechanical breakdown'], TPFT: ['Accidental damage to own vehicle', 'Partial theft'], TP: tpEx } },
+  { code: 'INS-C', name: 'Insurer C', active: true, products: 'Motor, Fire, Travel', pricingMethod: 'Macro', bindingMethod: 'Portal', pricingVersion: 'INS-C-v1', acceptReferrals: true, referralHours: 4, quoteApiUrl: '', compPoints: -0.1, fee: 600, excess: { COMP: 40000, TPFT: 20000, TP: 0 }, exclusions: { COMP: ['Hybrid battery older than 8 years', 'Driving outside Sri Lanka'], TPFT: ['Accidental damage to own vehicle', 'Theft of accessories only'], TP: tpEx } },
 ];
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -111,8 +111,8 @@ interface MockUser { userCode: string; name: string; role: 'finance' | 'insurer'
 const USERS: Record<string, MockUser> = {
   'FU-01': { userCode: 'FU-01', name: 'Nadeesha Fernando', role: 'finance', partnerCode: 'FP-01', partnerName: 'Northgate Finance PLC', branch: 'Colombo 02' },
   'FU-02': { userCode: 'FU-02', name: 'Kamal Wijeratne', role: 'finance', partnerCode: 'FP-01', partnerName: 'Northgate Finance PLC', branch: 'Kandy City' },
-  'IU-01': { userCode: 'IU-01', name: 'Dilani Wickramasinghe', role: 'insurer', insurerCode: 'INSA' },
-  'IU-02': { userCode: 'IU-02', name: 'Dilan Jayasuriya', role: 'insurer', insurerCode: 'INSB' },
+  'IU-01': { userCode: 'IU-01', name: 'Dilani Wickramasinghe', role: 'insurer', insurerCode: 'INS-A' },
+  'IU-02': { userCode: 'IU-02', name: 'Dilan Jayasuriya', role: 'insurer', insurerCode: 'INS-B' },
   'AU-01': { userCode: 'AU-01', name: 'Shehani Wickramasinghe', role: 'asib' },
   'AU-02': { userCode: 'AU-02', name: 'Ravindu Kumarasinghe', role: 'asib' },
 };
@@ -487,19 +487,18 @@ export class MockIbgApi implements IbgApi {
     }
   }
 
-  async uploadPricingVersion(token: string, input: { insurerCode: string; version: string; compPoints?: number; policyFee?: number; file: File }) {
+  async uploadPricingVersion(token: string, input: { insurerCode: string; version: string; file: File }) {
     try {
       const u = this.asib(token);
       const ins = this.insurers.find((i) => i.code === input.insurerCode);
       if (!ins) throw new ApiError('VALIDATION', 'Choose an insurer.', { fields: { insurerCode: 'Choose an insurer.' } });
-      const change = input.compPoints ? `${input.compPoints > 0 ? '+' : ''}${Math.round((input.compPoints / (2.5 + ins.compPoints)) * 1000) / 10}% for Private Car, Comprehensive` : 'No change';
       const v: PricingVersion = {
         id: `v-${this.versions.length + 1}`, insurerCode: ins.code, insurerName: ins.name, version: input.version, fileName: input.file.name,
         uploadedBy: { userCode: u.userCode, name: u.name }, uploadedAt: new Date().toISOString(),
-        test: { passed: 12, failed: 0, total: 12, largestChange: change }, status: 'Testing',
+        test: { passed: 12, failed: 0, total: 12, largestChange: 'Workbook test set passed' }, status: 'Testing',
       };
       this.versions.unshift(v);
-      this.audit(u, 'Uploaded pricing macro', `${ins.name} ${v.version}`, `${v.fileName} · 12 of 12 passed`);
+      this.audit(u, 'Uploaded pricing workbook', `${ins.name} ${v.version}`, `${v.fileName} · 12 of 12 passed`);
       return this.wait(v);
     } catch (e) {
       return this.fail(e as ApiError);
@@ -535,12 +534,12 @@ export class MockIbgApi implements IbgApi {
     const hours = (h: number) => new Date(Date.now() - h * 3600_000);
     const base: QuoteInput = { policyType: 'Individual', category: 'Motor car', make: 'Toyota', model: 'Aqua', year: 2019, value: 8_500_000, driverAge: 34, usage: 'Private', claimsLast3Years: 0, addOns: ['SRCC', 'TERR'], prequal: [true, true, true, true, true] };
     const rows: [MockUser, Partial<QuoteInput>, string, string, string, string, PlanCode, number, RequestStatus][] = [
-      [partner, { make: 'Toyota', model: 'Premio', year: 2020, value: 9_200_000 }, 'Fathima Rizwan', '199578001234', '0712209845', 'INSA', 'COMP', 72, 'Policy issued'],
-      [partner, { make: 'Nissan', model: 'Leaf', year: 2017, value: 4_800_000 }, 'Ishara Gunawardena', '887654321V', '0773312456', 'INSA', 'COMP', 20, 'Binding'],
-      [partner, { make: 'Honda', model: 'Grace', year: 2019, value: 6_200_000, addOns: ['SRCC', 'FLOOD', 'WIND'] }, 'Nuwan Jayawardena', '199034500987', '0714410221', 'INSA', 'COMP', 26, 'Binding'],
-      [partner, { make: 'Suzuki', model: 'Wagon R', year: 2018, value: 4_200_000, driverAge: 23, addOns: [] }, 'Malini Rajapaksa', '200354812690', '0765550123', 'INSA', 'COMP', 1, 'Referred'],
-      [partner, { make: 'Toyota', model: 'Aqua', year: 2019, value: 8_500_000 }, 'Kasun Perera', '199012345678', '0774567123', 'INSB', 'COMP', 0.5, 'Awaiting consent'],
-      [kandy, { make: 'Toyota', model: 'Axio', year: 2016, value: 5_100_000, addOns: [] }, 'Sanduni Peiris', '199265401234', '0712345111', 'INSC', 'TPFT', 30, 'Awaiting consent'],
+      [partner, { make: 'Toyota', model: 'Premio', year: 2020, value: 9_200_000 }, 'Fathima Rizwan', '199578001234', '0712209845', 'INS-A', 'COMP', 72, 'Policy issued'],
+      [partner, { make: 'Nissan', model: 'Leaf', year: 2017, value: 4_800_000 }, 'Ishara Gunawardena', '887654321V', '0773312456', 'INS-A', 'COMP', 20, 'Binding'],
+      [partner, { make: 'Honda', model: 'Grace', year: 2019, value: 6_200_000, addOns: ['SRCC', 'FLOOD', 'WIND'] }, 'Nuwan Jayawardena', '199034500987', '0714410221', 'INS-A', 'COMP', 26, 'Binding'],
+      [partner, { make: 'Suzuki', model: 'Wagon R', year: 2018, value: 4_200_000, driverAge: 23, addOns: [] }, 'Malini Rajapaksa', '200354812690', '0765550123', 'INS-A', 'COMP', 1, 'Referred'],
+      [partner, { make: 'Toyota', model: 'Aqua', year: 2019, value: 8_500_000 }, 'Kasun Perera', '199012345678', '0774567123', 'INS-B', 'COMP', 0.5, 'Awaiting consent'],
+      [kandy, { make: 'Toyota', model: 'Axio', year: 2016, value: 5_100_000, addOns: [] }, 'Sanduni Peiris', '199265401234', '0712345111', 'INS-C', 'TPFT', 30, 'Awaiting consent'],
     ];
     for (const [u, over, name, nic, mobile, ins, plan, ago, status] of rows) {
       const q = { ...base, ...over } as QuoteInput;

@@ -51,6 +51,10 @@ export function getChallenge(challengeId: string): Challenge | undefined {
   return challenges.get(challengeId);
 }
 
+export function getChallengeCardId(challengeId: string): string | undefined {
+  return challenges.get(challengeId)?.wf02CardId;
+}
+
 export function dropChallenge(challengeId: string): void {
   const challenge = challenges.get(challengeId);
   challenges.delete(challengeId);

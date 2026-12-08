@@ -176,7 +176,7 @@ export function AsibPricing() {
   const { data, error, loading, reload, setData } = useGatewayData('asib', async (api, t) => ({ versions: await api.listPricingVersions(t), insurers: await api.listInsurers(t) }));
   const [showUpload, setShowUpload] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const [form, setForm] = useState({ insurer: '', version: '', points: '', fee: '' });
+  const [form, setForm] = useState({ insurer: '', version: '' });
   const [file, setFile] = useState<File | null>(null);
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
@@ -189,16 +189,15 @@ export function AsibPricing() {
     const e: Record<string, string> = {};
     if (!form.version.trim()) e.version = 'Enter a version name.';
     if (!file) e.file = 'Attach the rating workbook.';
-    if (form.points && Number.isNaN(Number(form.points))) e.points = 'Enter a number, e.g. 0.1 or -0.2.';
     setErrs(e);
     if (Object.keys(e).length || !ins) return;
     setBusy(true);
     try {
-      const v = await ibg.uploadPricingVersion(session.token, { insurerCode: ins.code, version: form.version.trim(), compPoints: form.points ? Number(form.points) : undefined, policyFee: form.fee ? Number(form.fee) : undefined, file: file! });
+      const v = await ibg.uploadPricingVersion(session.token, { insurerCode: ins.code, version: form.version.trim(), file: file! });
       setData({ ...data!, versions: [v, ...versions] });
       setSelected(v.id);
       setShowUpload(false);
-      setForm({ insurer: '', version: '', points: '', fee: '' });
+      setForm({ insurer: '', version: '' });
       setFile(null);
       setMsg({ tone: v.status === 'Failed' ? 'error' : 'ok', text: `${v.insurerName} ${v.version}: ${v.test.passed} of ${v.test.total} test cases passed. ${v.status === 'Testing' ? 'A second person must approve it.' : 'It cannot go live.'}` });
     } catch (err) {
@@ -227,19 +226,17 @@ export function AsibPricing() {
   ];
 
   return (
-    <Workspace role="asib" active="price" h={{ pre: 'Pricing versions', sub: 'Insurer rating macros used for Macro pricing', btn: { l: 'Upload macro', icon: I.upload, onClick: () => setShowUpload(true) } }}>
+    <Workspace role="asib" active="price" h={{ pre: 'Pricing versions', sub: 'Insurer workbooks used for Macro pricing', btn: { l: 'Upload workbook', icon: I.upload, onClick: () => setShowUpload(true) } }}>
       <LoadState loading={loading && !data} error={error} onRetry={reload} />
       {data && (
         <main className="ibg-grid">
           <Card span={12} bare aria="Rule"><Banner tone="info" title="Two people approve every version" text="The approver must be a different person from the uploader. A version goes live only after it passes the test set." /></Card>
           {msg && <Card span={12} bare aria="Result"><Banner tone={msg.tone} title={msg.tone === 'ok' ? 'Done' : 'Not done'} text={msg.text} /></Card>}
           {showUpload && (
-            <Card span={12} title="Upload macro" sub="The test set (2 unit cases + 10 generated) runs as soon as it is uploaded">
+            <Card span={12} title="Upload workbook" sub="The workbook test set (2 known cases + 10 generated) runs as soon as it is uploaded">
               <div className="ibg-form">
                 <SelectField id="vins" label="Insurer" value={form.insurer || data.insurers[0]?.name || ''} options={data.insurers.map((i) => i.name)} onChange={(x) => setForm({ ...form, insurer: x })} />
                 <TextField id="vname" label="Version" ph="e.g. INS-A-v2" value={form.version} onChange={(x) => setForm({ ...form, version: x })} error={errs.version} />
-                <TextField id="vpts" label="Comprehensive rate change" pre="points" ph="e.g. 0.1" value={form.points} onChange={(x) => setForm({ ...form, points: x })} hint="Added to every category's comprehensive rate" error={errs.points ?? errs.compPoints} />
-                <TextField id="vfee" label="Policy fee" pre="LKR" ph="Unchanged" inputMode="numeric" value={form.fee} onChange={(x) => setForm({ ...form, fee: x.replace(/\D/g, '') })} error={errs.policyFee} />
                 <UploadField id="vfile" label="Rating workbook" full accept=".xlsx,.xlsm" s="XLSX or XLSM · max 20 MB" file={file ? { name: file.name, size: fileSize(file.size) } : null} onFile={setFile} error={errs.file} />
               </div>
               <ButtonsView items={[[busy ? 'Uploading…' : 'Upload and test', upload, 'primary', busy], ['Cancel', () => setShowUpload(false)]]} />

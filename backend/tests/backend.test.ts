@@ -706,7 +706,7 @@ describe('Motor Insurance Gateway backend', () => {
     const view = await request(app)
       .get('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`);
-    // Only Insurer A's (INSA) packages; Insurer B's B-COMP-01 is not listed.
+    // Only Insurer A's (INS-A) packages; Insurer B's B-COMP-01 is not listed.
     expect(view.body.recommended.map((pkg: any) => pkg.packageRef).sort()).toEqual(['A-COMP-PLUS', 'A-COMP-STD']);
 
     const none = await request(app)
@@ -736,7 +736,7 @@ describe('Motor Insurance Gateway backend', () => {
     expect(submitted.status).toBe(204);
     expect((await client.getItem('wf-01-0148')).fields.G19).toBe('Yes');
     const stored = await offers.get('MIG-2026-0148');
-    expect(stored.map((offer) => offer.packageRef)).toEqual(['A-COMP-STD', 'A-COMP-PLUS', 'INSA-NEW-MIG-2026-0148']);
+    expect(stored.map((offer) => offer.packageRef)).toEqual(['A-COMP-STD', 'A-COMP-PLUS', 'INS-A-NEW-MIG-2026-0148']);
     expect(stored[2]).toMatchObject({ premium: 238000, taxes: 24990, total: 262990 });
     expect(new Set(stored.map((offer) => offer.respondedAt)).size).toBe(1);
 
@@ -779,7 +779,7 @@ describe('Motor Insurance Gateway backend', () => {
     expect(submitted.status).toBe(204);
     const card = await client.getItem('wf-01-0148');
     expect(card.fields.G7).toBe('Insurer A');
-    expect(card.fields.G8).toBe('INSA-NEW-MIG-2026-0148');
+    expect(card.fields.G8).toBe('INS-A-NEW-MIG-2026-0148');
     expect(card.fields.G9).toBe('Custom Comprehensive');
     expect(card.fields.G10).toBe('Motor car');
     expect(card.fields.G11).toBe('Comprehensive');
@@ -795,7 +795,7 @@ describe('Motor Insurance Gateway backend', () => {
     // Key not confirmed yet, so the insurer code is not sent.
     expect(card.fields[CURRENT_PACKAGE_INSURER_CODE]).toBeUndefined();
     expect(card.fields.A3).toBe(REQUEST_STATUS.awaitingSelection);
-    expect((await offers.get('MIG-2026-0148'))[0]?.packageRef).toBe('INSA-NEW-MIG-2026-0148');
+    expect((await offers.get('MIG-2026-0148'))[0]?.packageRef).toBe('INS-A-NEW-MIG-2026-0148');
   });
 
   it('builds the WF-01 create body with a WH24 datetime, text covers and the partner name', () => {
@@ -833,7 +833,7 @@ describe('Motor Insurance Gateway backend', () => {
 
       expect(submitted.status).toBe(204);
       const card = await client.getItem('wf-01-0148');
-      expect(card.fields[CURRENT_PACKAGE_INSURER_CODE]).toBe('INSA');
+      expect(card.fields[CURRENT_PACKAGE_INSURER_CODE]).toBe('INS-A');
       expect(card.fields.G19).toBe('Yes');
     } finally {
       delete FIELD_MAP[CURRENT_PACKAGE_INSURER_CODE];
@@ -871,8 +871,8 @@ describe('Motor Insurance Gateway backend', () => {
           ...rows,
           {
             iD: 99,
-            packageRef: 'INSA-NEW-MIG-2026-0148',
-            insurerCode: 'INSA',
+            packageRef: 'INS-A-NEW-MIG-2026-0148',
+            insurerCode: 'INS-A',
             insurerName: 'Insurer A',
             name: 'Delayed Package',
             premiumRate: '2.8',
@@ -919,7 +919,7 @@ describe('Motor Insurance Gateway backend', () => {
 
     expect(compare.status).toBe(200);
     expect(client.packageViewCalls).toBe(2);
-    expect(compare.body.offers.find((offer: any) => offer.packageRef === 'INSA-NEW-MIG-2026-0148')).toMatchObject({
+    expect(compare.body.offers.find((offer: any) => offer.packageRef === 'INS-A-NEW-MIG-2026-0148')).toMatchObject({
       premium: 238000,
       taxes: 24990,
       total: 262990

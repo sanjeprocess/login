@@ -105,6 +105,7 @@ export function sessionUserOf(user: DirectoryUser) {
   return {
     name: user.name,
     email: user.email,
+    mobile: user.mobile,
     role: user.role,
     userCode: user.userCode,
     ...(user.role === 'finance'

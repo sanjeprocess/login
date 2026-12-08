@@ -1,16 +1,17 @@
-import { PLAN_NAMES, rateMotor, type MotorRates, type RatingInput } from '../pricing/motorRating.js';
+import { PLAN_NAMES, type RatingInput } from '../pricing/motorRating.js';
 import type { BindRequest, BindResult, InsurerAdapter, InsurerConfig, QuoteBreakdown } from './adapter.js';
+import type { CompiledWorkbook } from './WorkbookEngine.js';
 
 /** Macro pricing: the insurer's rating workbook applied in code with that insurer's live rates. */
 export class MacroAdapter implements InsurerAdapter {
   constructor(
     private readonly insurer: InsurerConfig,
-    private readonly rates: MotorRates,
-    private readonly version: string
+    private readonly workbook: Promise<CompiledWorkbook>
   ) {}
 
   async price(input: RatingInput): Promise<QuoteBreakdown> {
-    const result = rateMotor(input, this.rates);
+    const model = await this.workbook;
+    const result = model.price(input);
     return {
       ...result,
       insurerCode: this.insurer.code,
@@ -19,7 +20,7 @@ export class MacroAdapter implements InsurerAdapter {
       sumInsured: input.plan === 'TP' ? null : input.vehicleValue,
       excess: this.insurer.excess[input.plan] ?? 0,
       exclusions: this.insurer.exclusions[input.plan] ?? [],
-      pricingVersion: this.version,
+      pricingVersion: result.pricingVersion,
       pricingMethod: 'Macro'
     };
   }

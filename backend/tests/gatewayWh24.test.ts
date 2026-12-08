@@ -41,6 +41,10 @@ const sample = (over: Partial<GatewayRequest> = {}): GatewayRequest => ({
   partnerCode: 'FP-01',
   partnerName: 'Northgate Finance PLC',
   branch: 'Colombo 02',
+  partnerEmail: 'nadeesha.fernando@northgate.lk',
+  partnerMobile: '+94770000001',
+  insurerEmail: 'quotes@insurer-a.lk',
+  bindingMethod: 'Portal',
   product: 'Motor',
   policyType: 'Individual',
   prequal: [true, true, true, true, true],
@@ -49,7 +53,7 @@ const sample = (over: Partial<GatewayRequest> = {}): GatewayRequest => ({
   vehicle: { category: 'Motor car', make: 'Toyota', model: 'Aqua', year: 2019, value: 8_000_000, usage: 'Private', registrationNo: 'CAB-4521', chassisNo: 'NHP10', engineNo: '1NZ' },
   customer: { name: 'Kasun Perera', nic: '199012345678', mobile: '+94774567123', address: 'Kandy' },
   finance: { reference: 'LF/1' },
-  quote: { insurerCode: 'INSA', insurerName: 'Insurer A', plan: 'COMP', planName: 'Comprehensive', final: 240565, sumInsured: 8_000_000, addOns: [], referral: { refer: false, reasons: [] }, validUntil: '2026-12-08T23:59:59+05:30', pricingVersion: 'INS-A-v1' } as never,
+  quote: { insurerCode: 'INS-A', insurerName: 'Insurer A', plan: 'COMP', planName: 'Comprehensive', final: 240565, sumInsured: 8_000_000, addOns: [], referral: { refer: false, reasons: [] }, validUntil: '2026-12-08T23:59:59+05:30', pricingVersion: 'INS-A-v1' } as never,
   addOns: [],
   agreement: 'Yes',
   status: 'Awaiting consent',
@@ -84,7 +88,14 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
       'PUT /api/workflows/t1/id%3Aworkflows.WF-01/cards/1234'
     ]);
     expect(calls.every((c) => c.auth === 'Bearer tok')).toBe(true);
-    expect(calls[0].body).toMatchObject({ 'id:fields.WF-01.status': 'Awaiting consent', 'id:fields.WF-01.a_branch': 'Colombo 02' });
+    expect(calls[0].body).toMatchObject({
+      'id:fields.WF-01.status': 'Awaiting consent',
+      'id:fields.WF-01.a_branch': 'Colombo 02',
+      'id:fields.WF-01.a_partnerEmail': 'nadeesha.fernando@northgate.lk',
+      'id:fields.WF-01.a_partnerMobile': '+94770000001',
+      'id:fields.WF-01.d_insurerEmail': 'quotes@insurer-a.lk',
+      'id:fields.WF-01.d_bindingMethod': 'Portal'
+    });
   });
 
   it('reads one request with GET card by id, not a view', async () => {
@@ -102,7 +113,7 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     const rows = [
       sample(),
       sample({ requestNo: 'IBG-2026-01235', branch: 'Kandy City' }),
-      sample({ requestNo: 'IBG-2026-01236', status: 'Binding', quote: { ...sample().quote, insurerCode: 'INSB', insurerName: 'Insurer B' } }),
+      sample({ requestNo: 'IBG-2026-01236', status: 'Binding', quote: { ...sample().quote, insurerCode: 'INS-B', insurerName: 'Insurer B' } }),
       sample({ requestNo: 'IBG-2026-01237', createdAt: '2026-11-01T04:00:00.000Z' })
     ].map(requestRow);
     let now = 0;
@@ -113,7 +124,7 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     expect((await store.listRequests(colombo)).map((r) => r.requestNo)).toEqual(['IBG-2026-01234', 'IBG-2026-01236', 'IBG-2026-01237']);
     expect((await store.listRequests(colombo, { status: 'Binding' })).map((r) => r.requestNo)).toEqual(['IBG-2026-01236']);
     expect((await store.listRequests(colombo, { from: '2026-12-01', to: '2026-12-31' })).map((r) => r.requestNo)).toEqual(['IBG-2026-01234', 'IBG-2026-01236']);
-    expect((await store.listRequests({ kind: 'insurer', insurerCode: 'INSB' })).map((r) => r.requestNo)).toEqual(['IBG-2026-01236']);
+    expect((await store.listRequests({ kind: 'insurer', insurerCode: 'INS-B' })).map((r) => r.requestNo)).toEqual(['IBG-2026-01236']);
     expect((await store.listRequests({ kind: 'insurer', insurerCode: '' }))).toEqual([]);
     expect(await store.listRequests({ kind: 'asib' }, { requestNo: 'IBG-2026-01235' })).toHaveLength(1);
     expect(calls.map(path)).toEqual([VIEW('requests')]);
@@ -145,11 +156,11 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     const quoteRow = (requestNo: string, insurerCode: string) => ({ 'id:fields.ds_quote.requestNo': requestNo, 'id:fields.ds_quote.insurerCode': insurerCode, 'id:fields.ds_quote.premium': '240565' });
     const { fn } = fakeFetch((c) => ({
       body: c.url.includes('views.quotes')
-        ? [quoteRow('IBG-2026-01234', 'INSA'), quoteRow('IBG-2026-01235', 'INSB'), quoteRow('IBG-2026-01236', 'INSC')]
+        ? [quoteRow('IBG-2026-01234', 'INS-A'), quoteRow('IBG-2026-01235', 'INS-B'), quoteRow('IBG-2026-01236', 'INS-C')]
         : [requestRow(sample()), requestRow(sample({ requestNo: 'IBG-2026-01235', branch: 'Kandy City' }))]
     }));
     const store = new Wh24GatewayStore(rest(fn), filledConfig());
-    expect((await store.listQuotes({ kind: 'insurer', insurerCode: 'INSB' })).map((q) => q.insurerCode)).toEqual(['INSB']);
+    expect((await store.listQuotes({ kind: 'insurer', insurerCode: 'INS-B' })).map((q) => q.insurerCode)).toEqual(['INS-B']);
     expect(await store.listQuotes({ kind: 'insurer', insurerCode: 'INSX' })).toEqual([]);
     expect((await store.listQuotes({ kind: 'partner', partnerCode: 'FP-01', branch: 'Colombo 02' })).map((q) => q.requestNo)).toEqual(['IBG-2026-01234']);
     expect(await store.listQuotes({ kind: 'asib' })).toHaveLength(3);
@@ -161,12 +172,31 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
       if (c.url.includes('views.taskHistory')) return { body: [{ iD: '9', Task_Name: 'Underwriter Review', completedDate: null }] };
       return { body: {} };
     });
+
     await new Wh24GatewayStore(rest(fn), filledConfig()).completeTask({ workflow: 'WF-03', ref: 'IBG-2026-01234', taskName: 'Underwriter Review', action: 'DONE', comment: 'Dilani Wickramasinghe', fields: { result: 'Approved' } });
     const task = calls.find((c) => c.url.includes('views.taskHistory'))!;
     expect(new URL(task.url).searchParams.get('Card_id')).toBe('77');
     expect(new URL(task.url).searchParams.get('Task_Name')).toBe('Underwriter Review');
     expect(calls.find((c) => c.method === 'PUT')!.url).toContain('/id%3Aworkflows.WF-03/cards/77');
     expect(calls.at(-1)).toMatchObject({ url: 'https://wh24.example/api/tasks/t1/tasks/9', body: { action: 'DONE', comment: 'Dilani Wickramasinghe' } });
+  });
+
+  it('writes the first consent code before completing Awaiting Consent Send', async () => {
+    const r = sample({ cardId: '1234', consent: { maskedMobile: '+94 77 ••• 7123', rounds: 1, attemptsLeft: 3 } });
+    const { fn, calls } = fakeFetch((c) => c.url.includes('views.taskHistory')
+      ? { body: [{ iD: '9', Task_Name: 'Awaiting Consent Send', completedDate: null }] }
+      : { body: {} });
+    const store = new Wh24GatewayStore(rest(fn), filledConfig());
+    await store.writeConsentCode(r, '246810');
+    await store.completeInitialConsentSend(r, 'Nadeesha Fernando');
+
+    expect(calls.map((c) => c.method)).toEqual(['PUT', 'GET', 'POST']);
+    expect(calls[0].body).toMatchObject({
+      'id:fields.WF-01.e_consentCode': '246810',
+      'id:fields.WF-01.e_consentRound': 1
+    });
+    expect(new URL(calls[1].url).searchParams.get('Task_Name')).toBe('Awaiting Consent Send');
+    expect(calls[2]).toMatchObject({ url: 'https://wh24.example/api/tasks/t1/tasks/9', body: { action: 'DONE', comment: 'Nadeesha Fernando' } });
   });
 
   it('treats a non-JSON answer as a failure and does not cache it', async () => {
@@ -180,11 +210,11 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
 
   it('reads insurer settings from the Insurers view and writes changes to ds_insurer', async () => {
     const { fn, calls } = fakeFetch((c) => (c.method === 'GET'
-      ? { body: [{ 'id:fields.ds_insurer.code': 'INSB', 'id:fields.ds_insurer.name': 'Insurer B', 'id:fields.ds_insurer.active': 'Yes', 'id:fields.ds_insurer.pricingMethod': 'API', 'id:fields.ds_insurer.bindingMethod': 'Portal', 'id:viewColumns.recordId': 12 }] }
+      ? { body: [{ 'id:fields.ds_insurer.code': 'INS-B', 'id:fields.ds_insurer.name': 'Insurer B', 'id:fields.ds_insurer.active': 'Yes', 'id:fields.ds_insurer.pricingMethod': 'API', 'id:fields.ds_insurer.bindingMethod': 'Portal', 'id:fields.ds_insurer.contactEmail': 'quotes@insurer-b.lk', 'id:viewColumns.recordId': 12 }] }
       : { body: {} }));
     const store = new Wh24GatewayStore(rest(fn), filledConfig());
-    expect(await store.loadInsurers()).toEqual({ INSB: { name: 'Insurer B', active: true, pricingMethod: 'API', bindingMethod: 'Portal', quoteApiUrl: '', acceptReferrals: false } });
-    await store.saveInsurer('INSB', { pricingMethod: 'Macro' });
+    expect(await store.loadInsurers()).toEqual({ 'INS-B': { name: 'Insurer B', active: true, pricingMethod: 'API', bindingMethod: 'Portal', contactEmail: 'quotes@insurer-b.lk', quoteApiUrl: '', acceptReferrals: false } });
+    await store.saveInsurer('INS-B', { pricingMethod: 'Macro' });
     expect(calls.at(-1)).toMatchObject({ method: 'PUT', url: 'https://wh24.example/api/datatables/t1/id%3Adatastores.ds_insurer/records/12', body: { 'id:fields.ds_insurer.pricingMethod': 'Macro' } });
     await store.loadInsurers();
     expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2);

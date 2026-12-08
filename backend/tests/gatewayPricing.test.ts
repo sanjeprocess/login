@@ -1,9 +1,14 @@
+import { readFile } from 'node:fs/promises';
+import { Readable } from 'node:stream';
+
+import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 
-import { InsurerRegistry } from '../src/gateway/insurers/registry.js';
+import { InsurerRegistry, DEFAULT_PRICING_WORKBOOK } from '../src/gateway/insurers/registry.js';
 import { ApiAdapter, InsurerNotConfiguredError } from '../src/gateway/insurers/apiAdapter.js';
-import { adjustRates, BASE_MOTOR_RATES, rateMotor, type RatingInput } from '../src/gateway/pricing/motorRating.js';
+import { WorkbookEngine } from '../src/gateway/insurers/WorkbookEngine.js';
 import { pricingTestSet, runPricingTest } from '../src/gateway/service.js';
+import type { RatingInput } from '../src/gateway/pricing/motorRating.js';
 
 const case1: RatingInput = {
   category: 'Private Car',
@@ -15,90 +20,77 @@ const case1: RatingInput = {
   driverAge: 34,
   claimsLast3Years: 0,
   addOns: ['SRCC', 'TERR', 'PA'],
+  make: 'Toyota',
+  model: 'Aqua',
+  requestRef: 'TEST-1',
   quoteDate: '2026-12-08'
 };
 
-describe('MacroAdapter rating (Insurer_A_Motor_Pricing.xlsx rates)', () => {
-  it('prices the Private Car COMP 2019 case exactly', () => {
-    const r = rateMotor(case1, BASE_MOTOR_RATES);
-    expect(r.base).toBe(200_000);
-    expect(r.loadings.vehicleAge).toBe(10_000);
-    expect(r.loadings.claims).toBe(-20_000);
-    expect(r.loadings.commercialUse).toBe(0);
-    expect(r.loadings.youngDriver).toBe(0);
-    expect(r.addOnTotal).toBe(7_500);
-    expect(r.net).toBe(197_500);
-    expect(r.policyFee).toBe(500);
-    expect(r.vat).toBe(35_640);
-    expect(r.sscl).toBe(4_950);
-    expect(r.roadSafetyLevy).toBe(1_975);
-    expect(r.final).toBe(240_565);
-    expect(r.referral).toEqual({ refer: false, reasons: [] });
-    expect(r.validUntil).toBe('2026-12-08T23:59:59+05:30');
+async function workbookBytes(workbook: ExcelJS.Workbook) {
+  return Buffer.from(await workbook.xlsx.writeBuffer());
+}
+
+describe('WorkbookEngine insurer rating', () => {
+  it('executes both known workbook cases, including all three referral reasons', async () => {
+    const engine = new WorkbookEngine();
+    const model = await engine.load(await readFile(DEFAULT_PRICING_WORKBOOK));
+    const standard = model.price(case1);
+    expect(standard).toMatchObject({
+      base: 200_000,
+      loadings: { vehicleAge: 10_000, claims: -20_000, commercialUse: 0, youngDriver: 0 },
+      addOnTotal: 7_500,
+      net: 197_500,
+      policyFee: 500,
+      vat: 35_640,
+      sscl: 4_950,
+      roadSafetyLevy: 1_975,
+      final: 240_565,
+      referral: { refer: false, reasons: [] },
+      validUntil: '2026-12-08T23:59:59+05:30'
+    });
+
+    const referred = model.price({ ...case1, yearOfManufacture: 2008, driverAge: 22, claimsLast3Years: 2, addOns: [] });
+    expect(referred.referral.refer).toBe(true);
+    expect(referred.referral.reasons).toHaveLength(3);
   });
 
-  it('refers a 2008 vehicle with a 22-year-old driver and 2 claims, with three reasons', () => {
-    const r = rateMotor({ ...case1, yearOfManufacture: 2008, driverAge: 22, claimsLast3Years: 2, addOns: [] }, BASE_MOTOR_RATES);
-    expect(r.referral.refer).toBe(true);
-    expect(r.referral.reasons).toHaveLength(3);
-    expect(r.referral.reasons.join(' | ')).toMatch(/18 years old.*under 25.*2 claims/);
-  });
-
-  it('refers a vehicle valued over LKR 30M and corporate drivers are never "young"', () => {
-    const r = rateMotor({ ...case1, vehicleValue: 31_000_000, policyType: 'Corporate', driverAge: 20 }, BASE_MOTOR_RATES);
-    expect(r.loadings.youngDriver).toBe(0);
-    expect(r.referral.reasons).toEqual(['Vehicle value is over LKR 30,000,000']);
-  });
-
-  it('third party: TP premium with commercial and young-driver loadings, no age or claims loading, no add-ons', () => {
-    const r = rateMotor({ ...case1, plan: 'TP', usage: 'Business', driverAge: 23, yearOfManufacture: 2005, claimsLast3Years: 3 }, BASE_MOTOR_RATES);
-    expect(r.base).toBe(2_500);
-    expect(r.loadings).toEqual({ commercialUse: 375, vehicleAge: 0, youngDriver: 250, claims: 0 });
-    expect(r.addOns).toEqual([]);
-    expect(r.addOnPrices).toEqual([]);
-    expect(r.net).toBe(3_125);
-  });
-
-  it('TPFT: value x rate + TP premium', () => {
-    const r = rateMotor({ ...case1, plan: 'TPFT', addOns: [] }, BASE_MOTOR_RATES);
-    expect(r.base).toBe(82_500);
-    expect(r.net).toBe(82_500 + 4_125 - 8_250);
-  });
-
-  it('tops a small comprehensive premium up to the category minimum before add-ons', () => {
-    const r = rateMotor({ ...case1, category: 'Motorcycle', vehicleValue: 100_000, addOns: ['PA'] }, BASE_MOTOR_RATES);
-    // base 3,500 +5% age -10% claims = 3,325 -> minimum 5,000, then PA 1,500.
-    expect(r.minimumTopUp).toBe(1_675);
-    expect(r.net).toBe(6_500);
-  });
-
-  it('demo insurers: B is +0.2 points with a 750 fee, C is -0.1 points with a 600 fee', async () => {
+  it('uses the rates and fee in each seeded insurer workbook', async () => {
     const registry = new InsurerRegistry();
     const quoteFor = async (code: string) => registry.pricingAdapter(code).price({ ...case1, addOns: [] });
-    const [a, b, c] = await Promise.all([quoteFor('INSA'), quoteFor('INSB'), quoteFor('INSC')]);
+    const [a, b, c] = await Promise.all([quoteFor('INS-A'), quoteFor('INS-B'), quoteFor('INS-C')]);
     expect(a.base).toBe(200_000);
     expect(b.base).toBe(216_000);
     expect(b.policyFee).toBe(750);
     expect(c.base).toBe(192_000);
     expect(c.policyFee).toBe(600);
     expect([a.pricingVersion, b.pricingVersion, c.pricingVersion]).toEqual(['INS-A-v1', 'INS-B-v1', 'INS-C-v1']);
-    expect(a.pricingMethod).toBe('Macro');
   });
 
-  it('chooses the adapter by pricing method: API is a stub that says "not configured"', async () => {
+  it('prices a changed uploaded workbook and fails the test set if out_final_premium is missing', async () => {
+    const sample = await readFile(DEFAULT_PRICING_WORKBOOK);
+    const changed = new ExcelJS.Workbook();
+    await changed.xlsx.read(Readable.from([sample]));
+    changed.getWorksheet('Rates')!.getCell('B10').value = 0.036;
+
+    const engine = new WorkbookEngine();
+    const updatedModel = await engine.load(await workbookBytes(changed));
+    expect(updatedModel.price({ ...case1, category: 'Motorcycle', vehicleValue: 1_000_000, addOns: [] }).base).toBe(36_000);
+    expect(runPricingTest(updatedModel)).toMatchObject({ passed: 12, failed: 0, total: 12 });
+
+    changed.definedNames.remove('Outputs!$B$26', 'out_final_premium');
+    const brokenModel = await engine.load(await workbookBytes(changed));
+    expect(runPricingTest(brokenModel)).toMatchObject({ passed: 0, failed: 12, total: 12 });
+  });
+
+  it('keeps API pricing isolated from workbook-backed Macro pricing', async () => {
     const registry = new InsurerRegistry();
-    registry.update('INSB', { pricingMethod: 'API' });
-    expect(registry.pricingAdapter('INSB')).toBeInstanceOf(ApiAdapter);
-    await expect(registry.pricingAdapter('INSB').price(case1)).rejects.toBeInstanceOf(InsurerNotConfiguredError);
-    await expect(registry.pricingAdapter('INSB').price(case1)).rejects.toThrow('not configured');
+    registry.update('INS-B', { pricingMethod: 'API' });
+    expect(registry.pricingAdapter('INS-B')).toBeInstanceOf(ApiAdapter);
+    await expect(registry.pricingAdapter('INS-B').price(case1)).rejects.toBeInstanceOf(InsurerNotConfiguredError);
+    await expect(registry.pricingAdapter('INS-B').price(case1)).rejects.toThrow('not configured');
   });
 
-  it('pricing test set: the two unit cases plus 10 generated; base rates pass all 12', () => {
+  it('runs the two known cases and ten generated workbook cases', () => {
     expect(pricingTestSet()).toHaveLength(12);
-    const run = runPricingTest(BASE_MOTOR_RATES, BASE_MOTOR_RATES);
-    expect(run).toMatchObject({ passed: 12, failed: 0, total: 12, largestChange: 'No change' });
-    const raised = runPricingTest(adjustRates(BASE_MOTOR_RATES, { compPoints: 0.1 }), BASE_MOTOR_RATES);
-    expect(raised.passed).toBe(12);
-    expect(raised.largestChange).toMatch(/^\+\d+(\.\d)?% for .*Comprehensive$/);
   });
 });

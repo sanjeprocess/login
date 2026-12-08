@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs';
+import { readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
@@ -72,6 +73,7 @@ const policySchema = z.object({
 const insurerPatchSchema = z.object({
   pricingMethod: z.enum(['API', 'Macro']).optional(),
   bindingMethod: z.enum(['API', 'Portal']).optional(),
+  contactEmail: z.string().email().optional(),
   quoteApiUrl: z.string().trim().max(300).optional(),
   acceptReferrals: z.boolean().optional(),
   referralHours: z.coerce.number().int().min(1).max(72).optional(),
@@ -80,9 +82,7 @@ const insurerPatchSchema = z.object({
 
 const versionSchema = z.object({
   insurerCode: z.string().min(1, 'Choose an insurer.'),
-  version: z.string().trim().min(1, 'Enter a version name.').max(40),
-  compPoints: z.coerce.number().min(-2).max(2).optional(),
-  policyFee: z.coerce.number().min(0).max(10000).optional()
+  version: z.string().trim().min(1, 'Enter a version name.').max(40)
 });
 
 /** Optional list filters: ?status=Binding&from=2026-12-01&to=2026-12-31&requestNo=IBG-... */
@@ -153,7 +153,13 @@ export function createGatewayRoutes(service: GatewayService, uploadDirectory: st
   router.post('/requests', requireRole('finance'), route(async (req) => {
     const { user, actor } = ctx(req);
     const body = submitSchema.parse(req.body);
-    return service.submit(actor, { partnerCode: user.partnerCode ?? '', partnerName: user.partner ?? '', branch: user.branch ?? '' }, {
+    return service.submit(actor, {
+      partnerCode: user.partnerCode ?? '',
+      partnerName: user.partner ?? '',
+      branch: user.branch ?? '',
+      email: user.email,
+      mobile: user.mobile ?? ''
+    }, {
       ...body,
       customer: { ...body.customer, email: body.customer.email || undefined }
     } as never);
@@ -212,10 +218,16 @@ export function createGatewayRoutes(service: GatewayService, uploadDirectory: st
   router.get('/asib/audit', requireRole('asib'), route(async (req) => service.listAudit(filterSchema.parse(req.query))));
 
   router.get('/pricing-versions', requireRole('asib'), route(async () => service.listPricingVersions()));
+  router.get('/pricing-exceptions', requireRole('asib'), route(async () => service.listPricingExceptions()));
   router.post('/pricing-versions', requireRole('asib'), macroUpload.single('file'), route(async (req) => {
     const body = versionSchema.parse(req.body);
     if (!req.file) throw new ApiError('VALIDATION', 'Attach the rating workbook.', { fields: { file: 'Attach the rating workbook.' } });
-    return service.uploadPricingVersion(ctx(req).actor, { ...body, fileName: req.file.originalname, fileUrl: fileOf(req.file)?.url });
+    const file = req.file;
+    try {
+      return await service.uploadPricingVersion(ctx(req).actor, { ...body, fileName: file.originalname, fileBuffer: await readFile(file.path) });
+    } finally {
+      await unlink(file.path);
+    }
   }));
   router.post('/pricing-versions/:id/approve', requireRole('asib'), route(async (req) => service.approvePricingVersion(ctx(req).actor, param(req, 'id'), approveSchema.parse(req.body))));
 

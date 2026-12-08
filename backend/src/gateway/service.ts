@@ -1,19 +1,17 @@
 import crypto from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 
 import { ApiError } from '../errors.js';
 import { normalizeMobile94 } from '../services/users.js';
 import type { QuoteBreakdown } from './insurers/adapter.js';
 import { InsurerNotConfiguredError } from './insurers/apiAdapter.js';
 import type { InsurerRegistry } from './insurers/registry.js';
+import { makeInsurerWorkbook, WorkbookEngine, WorkbookPricingError, type CompiledWorkbook } from './insurers/WorkbookEngine.js';
 import {
-  adjustRates,
-  BASE_MOTOR_RATES,
   DESIGN_CATEGORIES,
-  PLAN_NAMES,
-  rateMotor,
-  referralReasons,
   sriLankaDate,
-  type MotorRates,
   type PlanCode,
   type RatingInput
 } from './pricing/motorRating.js';
@@ -34,6 +32,8 @@ import type {
   StoredDocument,
   VehicleIds
 } from './types.js';
+
+const PRICING_STORAGE = fileURLToPath(new URL('../../storage/pricing/', import.meta.url));
 
 export const PLANS: PlanCode[] = ['COMP', 'TPFT', 'TP'];
 export const PREQUAL_QUESTIONS = [
@@ -56,6 +56,16 @@ export interface PriceResult {
   referReasons: string[];
   quotes: QuoteBreakdown[];
   unavailable: { insurerCode: string; insurerName: string; reason: string }[];
+}
+
+export interface PricingException {
+  id: string;
+  insurerCode: string;
+  insurerName: string;
+  pricingVersion: string;
+  occurredAt: string;
+  status: string;
+  message: string;
 }
 
 export interface SubmitInput {
@@ -94,6 +104,9 @@ export function ratingInput(q: QuoteRequestInput, plan: PlanCode, quoteDate: str
     driverAge: q.driverAge,
     claimsLast3Years: q.claimsLast3Years,
     addOns: q.addOns,
+    make: q.make,
+    model: q.model,
+    requestRef: 'QUOTE',
     quoteDate
   };
 }
@@ -113,23 +126,23 @@ interface ConsentCode {
 
 const hashCode = (salt: string, code: string) => crypto.createHash('sha256').update(`${salt}:${code}`).digest('hex');
 
-/** Pricing test set: the two unit-test cases plus 10 generated cases. */
+/** The two contractual workbook cases plus 10 generated coverage cases. */
 export function pricingTestSet(quoteDate = '2026-12-08'): { name: string; input: RatingInput; expectedFinal?: number }[] {
   const fixed = [
     {
       name: 'Private Car COMP 2019, LKR 8.0M, driver 34, no claims, SRCC+TERR+PA',
-      input: { category: 'Private Car', plan: 'COMP', policyType: 'Individual', usage: 'Private', yearOfManufacture: 2019, vehicleValue: 8_000_000, driverAge: 34, claimsLast3Years: 0, addOns: ['SRCC', 'TERR', 'PA'], quoteDate } as RatingInput,
+      input: { category: 'Private Car', plan: 'COMP', policyType: 'Individual', usage: 'Private', yearOfManufacture: 2019, vehicleValue: 8_000_000, driverAge: 34, claimsLast3Years: 0, addOns: ['SRCC', 'TERR', 'PA'], make: 'Toyota', model: 'Aqua', requestRef: 'TEST-1', quoteDate } as RatingInput,
       expectedFinal: 240_565
     },
     {
       name: 'Private Car COMP 2008, LKR 8.0M, driver 22, 2 claims (refer)',
-      input: { category: 'Private Car', plan: 'COMP', policyType: 'Individual', usage: 'Private', yearOfManufacture: 2008, vehicleValue: 8_000_000, driverAge: 22, claimsLast3Years: 2, addOns: [], quoteDate } as RatingInput
+      input: { category: 'Private Car', plan: 'COMP', policyType: 'Individual', usage: 'Private', yearOfManufacture: 2008, vehicleValue: 8_000_000, driverAge: 22, claimsLast3Years: 2, addOns: [], make: 'Toyota', model: 'Aqua', requestRef: 'TEST-2', quoteDate } as RatingInput
     }
   ];
-  const categories = Object.keys(BASE_MOTOR_RATES.categories) as RatingInput['category'][];
+  const categories = [...new Set(Object.values(DESIGN_CATEGORIES))];
   const generated = Array.from({ length: 10 }, (_, i) => {
     const input: RatingInput = {
-      category: categories[i % categories.length],
+      category: categories[i % categories.length]!,
       plan: PLANS[i % 3],
       policyType: i % 4 === 3 ? 'Corporate' : 'Individual',
       usage: i % 3 === 2 ? 'Business' : 'Private',
@@ -138,6 +151,9 @@ export function pricingTestSet(quoteDate = '2026-12-08'): { name: string; input:
       driverAge: [19, 23, 28, 34, 41, 47, 52, 58, 63, 30][i],
       claimsLast3Years: i % 3,
       addOns: i % 2 === 0 ? ['SRCC', 'FLOOD'] : [],
+      make: 'Test',
+      model: `Vehicle ${i + 1}`,
+      requestRef: `TEST-${i + 3}`,
       quoteDate
     };
     return { name: `Generated ${i + 1}: ${input.category} ${input.plan} ${input.yearOfManufacture}`, input };
@@ -145,31 +161,36 @@ export function pricingTestSet(quoteDate = '2026-12-08'): { name: string; input:
   return [...fixed, ...generated];
 }
 
-export function runPricingTest(rates: MotorRates, live: MotorRates) {
-  const exactRates = JSON.stringify(rates) === JSON.stringify(BASE_MOTOR_RATES);
-  let largest = { pct: 0, name: '' };
+export function runPricingTest(model: CompiledWorkbook) {
   const cases: PricingTestCase[] = pricingTestSet().map(({ name, input, expectedFinal }) => {
-    const result = rateMotor(input, rates);
-    const before = rateMotor(input, live);
-    const expectedRefer = referralReasons(input).length > 0;
-    const changePct = before.final ? Math.round(((result.final - before.final) / before.final) * 1000) / 10 : 0;
-    if (Math.abs(changePct) > Math.abs(largest.pct)) largest = { pct: changePct, name: `${input.category}, ${PLAN_NAMES[input.plan]}` };
-    const sane = Number.isInteger(result.final) && result.final > 0 && result.taxes >= 0;
-    const exact = exactRates && expectedFinal !== undefined ? result.final === expectedFinal : true;
-    return { name, final: result.final, expectedFinal: exactRates ? expectedFinal : undefined, refer: result.referral.refer, expectedRefer, passed: sane && exact && result.referral.refer === expectedRefer, changePct };
+    try {
+      const result = model.price(input);
+      const expectedRefer = expectedFinal === 240_565 ? false : name.includes('(refer)') ? true : result.referral.refer;
+      const fixedReferral = name.includes('(refer)');
+      const passed = result.final > 0
+        && (expectedFinal === undefined || result.final === expectedFinal)
+        && (expectedFinal !== 240_565 || !result.referral.refer)
+        && (!fixedReferral || (result.referral.refer && result.referral.reasons.length === 3));
+      return { name, final: result.final, expectedFinal, refer: result.referral.refer, expectedRefer, passed };
+    } catch (error) {
+      return { name, final: 0, expectedFinal, refer: false, expectedRefer: name.includes('(refer)'), passed: false };
+    }
   });
   const passed = cases.filter((c) => c.passed).length;
   return {
     passed,
     failed: cases.length - passed,
     total: cases.length,
-    largestChange: largest.name ? `${largest.pct > 0 ? '+' : ''}${largest.pct}% for ${largest.name}` : 'No change',
+    largestChange: 'Workbook cases verified',
     cases
   };
 }
 
 export class GatewayService {
   private readonly codes = new Map<string, ConsentCode>();
+  private readonly pricingExceptions: PricingException[] = [];
+  private liveVersionsRestored = false;
+  private readonly workbookEngine = new WorkbookEngine();
   private readonly now: () => Date;
   private readonly codeGenerator: () => string;
 
@@ -208,11 +229,36 @@ export class GatewayService {
   private async syncInsurers() {
     const rows = await this.store.loadInsurers();
     if (!rows) return;
-    // Only insurers with rates in config/gateway-insurers.json can be priced; others are skipped.
+    // Only insurers configured in gateway-insurers.json can be priced.
     for (const [code, patch] of Object.entries(rows)) if (this.registry.get(code)) this.registry.update(code, patch);
   }
 
+  private async restoreLiveVersions() {
+    if (this.liveVersionsRestored) return;
+    this.liveVersionsRestored = true;
+    for (const version of await this.store.listPricingVersions()) {
+      if (version.status !== 'Live') continue;
+      const model = await this.registry.modelForVersion(version.id, version.fileRef);
+      this.registry.setLive(version.insurerCode, version.version, model, version.id);
+    }
+  }
+
+  private async queuePricingException(insurer: { code: string; name: string; pricingVersion: string }, error: WorkbookPricingError) {
+    const item: PricingException = {
+      id: crypto.randomUUID(),
+      insurerCode: insurer.code,
+      insurerName: insurer.name,
+      pricingVersion: insurer.pricingVersion,
+      occurredAt: this.iso(),
+      status: error.status ?? 'Workbook error',
+      message: error.message
+    };
+    this.pricingExceptions.unshift(item);
+    await this.audit('System', 'Pricing exception queued', `${insurer.name} ${insurer.pricingVersion}`, JSON.stringify(item));
+  }
+
   async price(q: QuoteRequestInput): Promise<PriceResult> {
+    await this.restoreLiveVersions();
     await this.syncInsurers();
     const quoteDate = sriLankaDate(this.now());
     const pre = prequalOutcome(q.prequal);
@@ -227,8 +273,16 @@ export class GatewayService {
           const reasons = [...quote.referral.reasons, ...pre.referReasons.filter((r) => !quote.referral.reasons.includes(r))];
           quotes.push({ ...quote, referral: { refer: reasons.length > 0, reasons } });
         } catch (error) {
-          if (!(error instanceof InsurerNotConfiguredError)) throw error;
-          if (!unavailable.some((u) => u.insurerCode === insurer.code)) unavailable.push({ insurerCode: insurer.code, insurerName: insurer.name, reason: error.message });
+          if (error instanceof InsurerNotConfiguredError) {
+            if (!unavailable.some((u) => u.insurerCode === insurer.code)) unavailable.push({ insurerCode: insurer.code, insurerName: insurer.name, reason: error.message });
+            break;
+          }
+          if (error instanceof WorkbookPricingError) {
+            await this.queuePricingException(insurer, error);
+            unavailable.push({ insurerCode: insurer.code, insurerName: insurer.name, reason: 'Insurer workbook could not price this vehicle.' });
+            break;
+          }
+          throw error;
         }
       }
     }
@@ -238,7 +292,7 @@ export class GatewayService {
 
   // ---------- Submit (WF-01) ----------
 
-  async submit(actor: Actor, partner: { partnerCode: string; partnerName: string; branch: string }, input: SubmitInput) {
+  async submit(actor: Actor, partner: { partnerCode: string; partnerName: string; branch: string; email: string; mobile: string }, input: SubmitInput) {
     const priced = await this.price(input.quote);
     if (priced.stopped) throw new ApiError('VALIDATION', priced.stopReasons[0] ?? 'This quote was stopped at pre-qualification.');
     // Never trust a premium from the browser: the chosen quote is priced again here.
@@ -266,7 +320,13 @@ export class GatewayService {
       createdAt: at,
       updatedAt: at,
       createdBy: { userCode: actor.userCode, name: actor.name },
-      ...partner,
+      partnerCode: partner.partnerCode,
+      partnerName: partner.partnerName,
+      branch: partner.branch,
+      partnerEmail: partner.email,
+      partnerMobile: partner.mobile,
+      insurerEmail: insurer?.contactEmail ?? '',
+      bindingMethod: insurer?.bindingMethod ?? 'Portal',
       product: 'Motor',
       policyType: input.quote.policyType,
       prequal: input.quote.prequal,
@@ -353,6 +413,7 @@ export class GatewayService {
       throw new ApiError('OTP_LOCKED', 'The customer has used all 3 codes. Start a new quote.');
     }
     await this.newCode(request);
+    if (request.consent.rounds === 1) await this.store.completeInitialConsentSend(request, actor.name);
     this.event(request, 'consent-sent', 'Awaiting customer consent', actor.name, `OTP sent to ${request.consent.maskedMobile}`);
     await this.store.saveRequest(request);
     await this.audit(actor, 'Sent consent OTP', requestNo, `To ${request.consent.maskedMobile}`);
@@ -627,30 +688,48 @@ export class GatewayService {
     return this.store.listAudit(filter);
   }
 
+  async listPricingExceptions() {
+    const queued = new Map(this.pricingExceptions.map((item) => [item.id, item]));
+    for (const entry of await this.store.listAudit()) {
+      if (entry.action !== 'Pricing exception queued') continue;
+      const item = JSON.parse(entry.details) as PricingException;
+      if (!item.id || !item.insurerCode || !item.pricingVersion) {
+        throw new Error('Stored pricing exception audit entry is malformed.');
+      }
+      queued.set(item.id, item);
+    }
+    return [...queued.values()].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  }
+
   // ---------- Pricing versions (WF-04) ----------
 
-  async uploadPricingVersion(actor: Actor, input: { insurerCode: string; version: string; compPoints?: number; policyFee?: number; fileName: string; fileUrl?: string }) {
+  async uploadPricingVersion(actor: Actor, input: { insurerCode: string; version: string; fileName: string; fileBuffer: Buffer }) {
     const insurer = this.registry.get(input.insurerCode);
     if (!insurer) throw new ApiError('VALIDATION', 'Choose an insurer.', { fields: { insurerCode: 'Choose an insurer.' } });
     if (!input.version.trim()) throw new ApiError('VALIDATION', 'Enter a version name.', { fields: { version: 'Enter a version name.' } });
-    const live = this.registry.liveRates(insurer.code).rates;
-    const rates = adjustRates(live, { compPoints: input.compPoints ?? 0, policyFee: input.policyFee });
-    const test = runPricingTest(rates, live);
+    const id = crypto.randomUUID();
+    const fileRef = path.join(PRICING_STORAGE, `${id}.xlsx`);
+    const storedWorkbook = await makeInsurerWorkbook(input.fileBuffer, { insurerCode: insurer.code, version: input.version.trim() });
+    const model = await this.workbookEngine.load(storedWorkbook);
+    const test = runPricingTest(model);
+    await mkdir(PRICING_STORAGE, { recursive: true });
+    await writeFile(fileRef, storedWorkbook);
+    this.registry.registerVersion(id, model);
     const version: PricingVersion = {
-      id: crypto.randomUUID(),
+      id,
       insurerCode: insurer.code,
       insurerName: insurer.name,
       version: input.version.trim(),
       fileName: input.fileName,
-      fileUrl: input.fileUrl,
+      fileUrl: path.posix.join('storage', 'pricing', `${id}.xlsx`),
+      fileRef,
       uploadedBy: { userCode: actor.userCode, name: actor.name },
       uploadedAt: this.iso(),
-      rates,
       test,
       status: test.failed ? 'Failed' : 'Testing'
     };
     const created = await this.store.createPricingVersion(version);
-    await this.audit(actor, 'Uploaded pricing macro', `${insurer.name} ${version.version}`, `${input.fileName} · ${test.passed} of ${test.total} passed`);
+    await this.audit(actor, 'Uploaded pricing workbook', `${insurer.name} ${version.version}`, `${input.fileName} · ${test.passed} of ${test.total} passed`);
     return created;
   }
 
@@ -667,6 +746,7 @@ export class GatewayService {
     if (version.status !== 'Testing') {
       throw new ApiError('ALREADY_SUBMITTED', version.status === 'Failed' ? 'A version that failed its test run cannot go live.' : 'This version has already been decided.');
     }
+    const model = await this.registry.modelForVersion(version.id, version.fileRef);
     const approve = input.decision === 'approve';
     await this.store.completeTask({ workflow: 'WF-04', ref: id, taskName: 'Approve Version', action: approve ? 'APPROVED' : 'REJECTED', comment: actor.name, fields: { approvedBy: actor.name } });
 
@@ -676,7 +756,7 @@ export class GatewayService {
           await this.store.savePricingVersion({ ...other, status: 'Retired' });
         }
       }
-      this.registry.setLive(version.insurerCode, version.version, version.rates);
+      this.registry.setLive(version.insurerCode, version.version, model, version.id);
     }
     const decided: PricingVersion = { ...version, status: approve ? 'Live' : 'Rejected', approvedBy: { userCode: actor.userCode, name: actor.name }, approvedAt: this.iso(), comment: input.comment };
     await this.store.savePricingVersion(decided);

@@ -3,6 +3,7 @@ export type Purpose = 'finance_signin' | 'insurer_signin';
 export interface SessionUser {
   name: string;
   email: string;
+  mobile?: string;
   /** finance = Partner (finance company user), insurer, asib = Aitken Spence Insurance Brokers staff. */
   role: 'finance' | 'insurer' | 'asib';
   /** User ID (userCode) from the finance, insurer or ASIB users view. */

@@ -67,8 +67,6 @@ export class HttpIbgApi implements IbgApi {
     const form = new FormData();
     form.append('insurerCode', input.insurerCode);
     form.append('version', input.version);
-    if (input.compPoints !== undefined) form.append('compPoints', String(input.compPoints));
-    if (input.policyFee !== undefined) form.append('policyFee', String(input.policyFee));
     form.append('file', input.file);
     return this.call('POST', '/pricing-versions', t, { form });
   };

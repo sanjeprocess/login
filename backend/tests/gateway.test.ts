@@ -1,12 +1,16 @@
 import request from 'supertest';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import ExcelJS from 'exceljs';
 import { createApp } from '../src/app.js';
 import { clearLoginChallenges } from '../src/auth/loginChallenges.js';
-import { InsurerRegistry } from '../src/gateway/insurers/registry.js';
+import { DEFAULT_PRICING_WORKBOOK, InsurerRegistry } from '../src/gateway/insurers/registry.js';
+import { WorkbookPricingError } from '../src/gateway/insurers/WorkbookEngine.js';
 import { GatewayService } from '../src/gateway/service.js';
 import { MemoryGatewayStore } from '../src/gateway/store.js';
 import { MemoryOffersRepository, MemoryOtpAttemptsRepository } from '../src/services/offersStore.js';
@@ -57,7 +61,7 @@ const quote = {
 
 const submitBody = (over: Record<string, unknown> = {}) => ({
   quote,
-  choice: { insurerCode: 'INSA', plan: 'COMP' },
+  choice: { insurerCode: 'INS-A', plan: 'COMP' },
   customer: { name: 'Kasun Perera', nic: '199012345678', mobile: '077 456 7123', email: 'kasun@example.com', address: '42/1 Peradeniya Road, Kandy' },
   vehicle: { registrationNo: 'CAB-4521', chassisNo: 'NHP10-6789012', engineNo: '1NZ-X123456' },
   finance: { reference: 'LF/C02/2026/00418', facilityAmount: 6_000_000 },
@@ -76,7 +80,7 @@ describe('Gateway v2 API (mock mode)', () => {
     expect(res.body.quotes).toHaveLength(9);
     const finals = res.body.quotes.map((q: any) => q.final);
     expect(finals).toEqual([...finals].sort((a, b) => a - b));
-    expect(res.body.quotes.find((q: any) => q.insurerCode === 'INSA' && q.plan === 'COMP').final).toBe(240_565);
+    expect(res.body.quotes.find((q: any) => q.insurerCode === 'INS-A' && q.plan === 'COMP').final).toBe(240_565);
     expect(res.body.quoteDate).toBe('2026-12-08');
     expect(await store.listAudit()).toEqual([]);
   });
@@ -106,6 +110,7 @@ describe('Gateway v2 API (mock mode)', () => {
 
     const sent = await request(app).post(`/api/requests/${no}/consent/send`).set(auth(partner));
     expect(sent.status).toBe(200);
+    expect(store.tasks.at(-1)).toMatchObject({ taskName: 'Awaiting Consent Send', action: 'DONE' });
     expect(sent.body).toMatchObject({ maskedMobile: '+94 77 ••• 7123', attemptsLeft: 3, round: 1, expiresInSeconds: 300 });
     expect(JSON.stringify(sent.body)).not.toContain(CONSENT_CODE);
     expect(JSON.stringify(sent.body)).not.toContain('4567123');
@@ -132,7 +137,7 @@ describe('Gateway v2 API (mock mode)', () => {
     const queue = await request(app).get('/api/insurer/queue?type=bindings').set(auth(insurerA));
     expect(queue.body.map((r: any) => r.requestNo)).toEqual([no]);
     const json = JSON.stringify((await request(app).get(`/api/requests/${no}`).set(auth(insurerA))).body);
-    expect(json).not.toMatch(/Insurer B|Insurer C|INSB|INSC/);
+    expect(json).not.toMatch(/Insurer B|Insurer C|INS-B|INS-C/);
 
     const bind = await request(app).post(`/api/insurer/requests/${no}/binding`).set(auth(insurerA)).send({ decision: 'approve', coverStart: '2026-12-10', note: 'Documents within 24 hours' });
     expect(bind.body).toEqual({ status: 'Binding' });
@@ -194,7 +199,7 @@ describe('Gateway v2 API (mock mode)', () => {
     const partner = await signIn(app, client, 'FU-01');
     await request(app).post('/api/requests').set(auth(partner)).send(submitBody());
     const kandy = await signIn(app, client, 'FU-02');
-    await request(app).post('/api/requests').set(auth(kandy)).send(submitBody({ choice: { insurerCode: 'INSC', plan: 'TP' } }));
+    await request(app).post('/api/requests').set(auth(kandy)).send(submitBody({ choice: { insurerCode: 'INS-C', plan: 'TP' } }));
     const asib = await signIn(app, client, 'AU-01');
     expect((await request(app).get('/api/requests').set(auth(asib))).body).toHaveLength(2);
     // List filters (status, request, date range) on top of the scope.
@@ -209,22 +214,44 @@ describe('Gateway v2 API (mock mode)', () => {
     const queue = await request(app).get('/api/asib/queue').set(auth(asib));
     expect(queue.body[0].pathway).toBe('Macro');
 
-    const patched = await request(app).put('/api/asib/insurers/INSB').set(auth(asib)).send({ pricingMethod: 'API' });
-    expect(patched.body).toMatchObject({ code: 'INSB', pricingMethod: 'API' });
+    const patched = await request(app).put('/api/asib/insurers/INS-B').set(auth(asib)).send({ pricingMethod: 'API' });
+    expect(patched.body).toMatchObject({ code: 'INS-B', pricingMethod: 'API' });
     const priced = await request(app).post('/api/quotes/price').set(auth(partner)).send(quote);
     expect(priced.body.quotes).toHaveLength(6);
-    expect(priced.body.unavailable).toEqual([{ insurerCode: 'INSB', insurerName: 'Insurer B', reason: 'Insurer B pricing API is not configured.' }]);
+    expect(priced.body.unavailable).toEqual([{ insurerCode: 'INS-B', insurerName: 'Insurer B', reason: 'Insurer B pricing API is not configured.' }]);
 
     expect((await request(app).get('/api/asib/audit').set(auth(partner))).status).toBe(403);
     expect((await request(app).get('/api/asib/audit').set(auth(asib))).body[0].action).toBe('Updated insurer settings');
   });
 
+  it('queues workbook pricing failures and never returns a failed insurer price', async () => {
+    const { app, client, store, registry } = setup();
+    registry.setLive('INS-A', 'INS-A-broken', {
+      price: () => { throw new WorkbookPricingError('Workbook pricing failed: Error: missing input.', 'Error: missing input'); }
+    });
+    const partner = await signIn(app, client, 'FU-01');
+    const priced = await request(app).post('/api/quotes/price').set(auth(partner)).send(quote);
+    expect(priced.body.quotes.some((q: any) => q.insurerCode === 'INS-A')).toBe(false);
+    expect(priced.body.unavailable).toContainEqual({ insurerCode: 'INS-A', insurerName: 'Insurer A', reason: 'Insurer workbook could not price this vehicle.' });
+
+    const asib = await signIn(app, client, 'AU-01');
+    const exceptions = await request(app).get('/api/pricing-exceptions').set(auth(asib));
+    expect(exceptions.body).toHaveLength(1);
+    expect(exceptions.body[0]).toMatchObject({ insurerCode: 'INS-A', pricingVersion: 'INS-A-broken' });
+    await expect(new GatewayService(store, registry).listPricingExceptions()).resolves.toEqual(exceptions.body);
+  });
+
   it('pricing versions: test run on upload, the uploader cannot approve, a second person can; then it prices live', async () => {
     const { app, client, store } = setup();
     const uploader = await signIn(app, client, 'AU-01');
+    const workbook = new ExcelJS.Workbook();
+    const sample = await readFile(DEFAULT_PRICING_WORKBOOK);
+    await workbook.xlsx.read(Readable.from([sample]));
+    workbook.getWorksheet('Rates')!.getCell('B10').value = 0.036;
+    const changedWorkbook = Buffer.from(await workbook.xlsx.writeBuffer());
     const upload = await request(app).post('/api/pricing-versions').set(auth(uploader))
-      .field('insurerCode', 'INSA').field('version', 'INS-A-v2').field('compPoints', '0.1')
-      .attach('file', Buffer.from('xlsx'), { filename: 'Insurer_A_Motor_Pricing_v2.xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      .field('insurerCode', 'INS-A').field('version', 'INS-A-v2')
+      .attach('file', changedWorkbook, { filename: 'Insurer_A_Motor_Pricing_v2.xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     expect(upload.status).toBe(200);
     expect(upload.body).toMatchObject({ status: 'Testing', version: 'INS-A-v2', test: { passed: 12, failed: 0, total: 12 } });
     const id = upload.body.id;
@@ -240,8 +267,10 @@ describe('Gateway v2 API (mock mode)', () => {
 
     const partner = await signIn(app, client, 'FU-01');
     const priced = await request(app).post('/api/quotes/price').set(auth(partner)).send(quote);
-    const a = priced.body.quotes.find((q: any) => q.insurerCode === 'INSA' && q.plan === 'COMP');
+    const a = priced.body.quotes.find((q: any) => q.insurerCode === 'INS-A' && q.plan === 'COMP');
     expect(a.pricingVersion).toBe('INS-A-v2');
-    expect(a.base).toBe(208_000);
+    expect(a.base).toBe(200_000);
+    const motorcycle = await request(app).post('/api/quotes/price').set(auth(partner)).send({ ...quote, category: 'Motorcycle', value: 1_000_000, addOns: [] });
+    expect(motorcycle.body.quotes.find((q: any) => q.insurerCode === 'INS-A' && q.plan === 'COMP').base).toBe(36_000);
   });
 });

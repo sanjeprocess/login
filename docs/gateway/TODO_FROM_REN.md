@@ -18,13 +18,14 @@ first one, so a partly filled file is safe.
 
 WF-02 (Send OTP) is unchanged and keeps using `WH24_WF02_ID`.
 
-## 2. Task names the backend completes (already filled in; must match WorkHub24 exactly)
+## 2. Task names the backend completes (must match WorkHub24 exactly)
 
 | Workflow | Task | Action posted | Comment |
 | --- | --- | --- | --- |
+| WF-01 | `Awaiting Consent Send` | `DONE`; after the first `e_consentCode` and `e_consentRound` write | user's name |
 | WF-01 | `Awaiting OTP Verification` | `DONE`, with `e_consentResult` = Verified / Failed. On Failed with rounds < 3, `e_consentCode` holds the new code first. | user's name |
 | WF-01 | `Binding Approval` | `APPROVED` / `REJECTED`, with `f_coverStart`, `f_bindingNote` | user's name |
-| WF-01 | `Awaiting Policy Upload` | `DONE`, with `f_policyNo`, `f_policyStart`, `f_policyEnd`, `f_policyPdf`, `f_insuranceCard`, `f_qrCode` (file URLs) | user's name |
+| WF-01 | `Awaiting Policy Upload` | `DONE`, with `f_policyNo`, `f_policyStart`, `f_policyEnd`, `f_policyPdf`, `f_insuranceCard`, `f_qrCode` (text URL fields, not file fields) | user's name |
 | WF-03 | `Underwriter Review` | `DONE`, with `result` (Approved / Approved with loading / Declined), `loadingPct`, `revisedPremium`, `reason` | user's name |
 | WF-04 | `Approve Version` | `APPROVED` / `REJECTED`; the backend blocks approver = uploader | user's name |
 
@@ -76,10 +77,10 @@ Fill each design ID with the WorkHub24 field key. Views must return the same key
 
 - **WF-01**, sections A–F:
   - `requestNo`, `status`, `requestJson`
-  - **A:** `a_partnerCode`, `a_partnerName`, `a_branch`, `a_createdBy`, `a_product`, `a_policyType`
+  - **A:** `a_partnerCode`, `a_partnerName`, `a_branch`, `a_createdBy`, `a_partnerEmail`, `a_partnerMobile`, `a_product`, `a_policyType`
   - **B:** `b_customerName`, `b_customerNic`, `b_customerMobile`, `b_customerEmail`, `b_customerAddress`
   - **C:** `c_vehicleCategory`, `c_make`, `c_model`, `c_year`, `c_value`, `c_usage`, `c_registrationNo`, `c_chassisNo`, `c_engineNo`, `c_financeRef`
-  - **D:** `d_insurerCode`, `d_insurerName`, `d_plan`, `d_premium`, `d_sumInsured`, `d_addOns`, `d_quoteRecordId`, `d_referralReasons`
+  - **D:** `d_insurerCode`, `d_insurerName`, `d_insurerEmail`, `d_bindingMethod`, `d_plan`, `d_premium`, `d_sumInsured`, `d_addOns`, `d_quoteRecordId`, `d_referralReasons`
   - **E:** `e_agreement`, `e_disagreement`, `e_consentCode`, `e_consentRound`, `e_consentResult`
   - **F:** `f_coverStart`, `f_bindingNote`, `f_policyNo`, `f_policyStart`, `f_policyEnd`, `f_policyPdf`, `f_insuranceCard`, `f_qrCode`
 - **WF-03:** `requestNo` (the request ref, used to find a request's referral card), `result`, `loadingPct`, `revisedPremium`, `reason`
@@ -88,7 +89,7 @@ Fill each design ID with the WorkHub24 field key. Views must return the same key
 - **ds_policy:** `policyNo`, `requestNo`, `insurerCode`, `partnerCode`, `branch`, `startDate`, `endDate`, `premium`, `paymentStatus`, `policyJson`
 - **ds_pricing_version:** `versionId`, `insurerCode`, `version`, `status`, `versionJson`
 - **ds_audit_log:** `at`, `who`, `role`, `action`, `record`, `details`
-- **ds_insurer:** `code`, `name`, `active`, `pricingMethod` (API / Macro), `bindingMethod` (API / Portal), `quoteApiUrl`, `acceptReferrals`, `referralHours`
+- **ds_insurer:** `code`, `name`, `active`, `pricingMethod` (API / Macro), `bindingMethod` (API / Portal), `contactEmail`, `quoteApiUrl`, `acceptReferrals`, `referralHours`
 
 `requestJson`, `policyJson`, `versionJson`, `breakdownJson`: long-text fields that hold the
 gateway's whole record. Views return it in one column, so the screens need no per-field mapping
@@ -106,17 +107,25 @@ on read. The separate fields above are still written for WorkHub24's own steps a
 Partners see only their own organisation **and branch**, so the finance users view needs its
 `branch` column.
 
-## 7. Insurers
+## 7. Insurers and workbook pricing
 
-Rates, excess and exclusions per insurer come from `backend/config/gateway-insurers.json`:
+Insurer codes, workbook versions, excess and exclusions come from `backend/config/gateway-insurers.json`:
 
 | Insurer | Code | Version | Rates | Policy fee |
 | --- | --- | --- | --- | --- |
-| Insurer A | `INSA` | `INS-A-v1` | the workbook's rates | 500 |
-| Insurer B | `INSB` | `INS-B-v1` | comprehensive +0.2 points | 750 |
-| Insurer C | `INSC` | `INS-C-v1` | comprehensive −0.1 points | 600 |
+| Insurer A | `INS-A` | `INS-A-v1` | `docs/pricing/Insurer_A_Motor_Pricing.xlsx` | 500 |
+| Insurer B | `INS-B` | `INS-B-v1` | workbook with comprehensive rates +0.2 points | 750 |
+| Insurer C | `INS-C` | `INS-C-v1` | workbook with comprehensive rates −0.1 points | 600 |
 
-In WorkHub24 mode, these settings are read from the Insurers view and override the file:
-active, pricing method, binding method, quote API URL, referrals and referral hours. An insurer in
-`ds_insurer` with no entry in the file has no rates and is not priced. Codes must match
-`insurerCode` in the insurer users view.
+Workbook formulas are executed by ExcelJS + HyperFormula. Uploads are compiled and tested (the two
+known cases and 10 generated cases) before a second ASIB user can approve them. Approved versions
+replace the prior Live workbook for that insurer. Uploaded files are stored under
+`backend/storage/pricing/`; versions in WorkHub24 keep the file reference in `fileUrl`/`fileRef`.
+
+The starter Live workbooks are made from the sample workbook when first priced. Insurer B and C
+variants change the comprehensive rates and policy fee in the workbook's Rates sheet; quotes are
+always calculated by the workbook, not by a separate rate table. In WorkHub24 mode, insurer contact,
+active, pricing method, binding method, API endpoint, referrals and referral hours come from the
+Insurers view. Codes must match `insurerCode` in `ds_insurer` and the insurer users view.
+
+`f_policyPdf`, `f_insuranceCard` and `f_qrCode` are configured as text fields containing URLs.
