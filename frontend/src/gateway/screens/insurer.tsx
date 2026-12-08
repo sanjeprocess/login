@@ -7,7 +7,7 @@ import { dateLong, dateTime, fileSize, initials, lkr, money, shortDateTime, toda
 import { I } from '../theme';
 import type { GatewayRequest } from '../types';
 import { LoadState, useWorkspaceSession, Workspace } from '../Workspace';
-import { addOnNames, partnerOf, premiumOf, useGatewayData, vehicleOf } from './shared';
+import { addOnNames, documentChecklist, partnerOf, premiumOf, useGatewayData, vehicleOf } from './shared';
 
 const enc = encodeURIComponent;
 
@@ -17,7 +17,7 @@ function useInsurerName() {
 
 function queueItem(r: GatewayRequest): ListItem {
   const binding = r.status === 'Binding' && !r.binding;
-  const upload = r.status === 'Binding' && r.binding?.decision === 'Approved';
+  const upload = r.status === 'Awaiting policy';
   const kind = r.status === 'Referred' ? 'Referral' : binding ? 'Binding' : upload ? 'Upload policy' : r.status;
   const to = r.status === 'Referred' ? `/i/referrals/${enc(r.requestNo)}` : binding ? `/i/bindings/${enc(r.requestNo)}` : `/i/uploads/${enc(r.requestNo)}`;
   const why = r.status === 'Referred' ? ` · ${(r.referral?.reasons[0] ?? '').toLowerCase()}` : '';
@@ -38,7 +38,7 @@ export function InsurerHome() {
   const q = data?.queue ?? [];
   const refs = q.filter((r) => r.status === 'Referred');
   const binds = q.filter((r) => r.status === 'Binding' && !r.binding);
-  const ups = q.filter((r) => r.status === 'Binding' && r.binding);
+  const ups = q.filter((r) => r.status === 'Awaiting policy');
   const soon = refs.filter((r) => r.referral && new Date(r.referral.dueBy).getTime() - Date.now() < 4 * 3600_000).length;
   const shown = [q, refs, binds, ups][seg];
   const weekAgo = Date.now() - 7 * 86_400_000;
@@ -52,7 +52,7 @@ export function InsurerHome() {
           <Blocks screen="i-home-kpi" blocks={[
             kpi('Referrals to review', String(refs.length), soon ? `${soon} due within 4 hours` : 'None due within 4 hours', I.inbox, 'amber', 4),
             kpi('Bindings to approve', String(binds.length), 'Customer consent received', I.check, 'teal', 4),
-            kpi('Policies to upload', String(ups.length), 'Bound, waiting for documents', I.upload, 'blue', 4),
+            kpi('Policies to upload', String(ups.length), 'Bound, cover-note documents received', I.upload, 'blue', 4),
           ]} />
           <Card span={8} title="Needs your attention" sub="Oldest first" seg={['All', 'Referrals', 'Bindings', 'Uploads']} segValue={seg} onSeg={setSeg}>
             <ListView items={shown.map(queueItem)} empty="Nothing waiting for you." />
@@ -216,6 +216,7 @@ export function InsurerBindingApprove() {
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<'approve' | 'reject' | null>(null);
+  const [coverNoteNo, setCoverNoteNo] = useState<string | null>(null);
 
   async function decide(decision: 'approve' | 'reject') {
     const e: Record<string, string> = {};
@@ -225,7 +226,8 @@ export function InsurerBindingApprove() {
     if (Object.keys(e).length) return;
     setBusy(true);
     try {
-      await ibg.binding(session.token, no, { decision, coverStart: start, note: note.trim() || undefined });
+      const res = await ibg.binding(session.token, no, { decision, coverStart: start, note: note.trim() || undefined });
+      setCoverNoteNo(res.coverNote?.no ?? null);
       setDone(decision);
     } catch (err) {
       setErrs({ form: (err as ApiError).message });
@@ -238,7 +240,7 @@ export function InsurerBindingApprove() {
     return (
       <Workspace role="insurer" active="bind" h={{ pre: `Approve binding · ${no}`, sub: r ? `${r.customer.name} · ${vehicleOf(r)} · ${partnerOf(r)}` : '' }}>
         {done === 'approve'
-          ? <Done title="Cover bound" text={`Cover from ${dateLong(start)}. Upload the policy, card and QR next.`} to={`/i/uploads/${enc(no)}`} label="Upload policy" />
+          ? <Done title="Cover bound" text={`Cover from ${dateLong(start)}. Cover note ${coverNoteNo ?? ''} issued. ASIB collects the vehicle photos, valuation report and signed proposal; the request then appears in Policy upload.`} to={`/i/requests/${enc(no)}`} label="View request" />
           : <Done title="Returned to the partner" text="Binding was declined and the partner sees your query." to="/i/bindings" label="Back to binding queue" />}
       </Workspace>
     );
@@ -328,8 +330,14 @@ export function InsurerUpload() {
     <Workspace role="insurer" active="up" h={r ? { pre: `Upload policy · ${r.requestNo}`, sub: `${r.customer.name} · ${vehicleOf(r)} · bound ${dateLong(r.binding?.at)}` } : { pre: `Upload policy · ${no}`, sub: '' }}>
       <LoadState loading={loading && !r} error={error} onRetry={reload} />
       {issued && <Done title="Policy issued" text={`Policy ${issued} is now with the partner and the customer.`} to="/i/policies" label="My policies" />}
-      {r && !issued && !(r.status === 'Binding' && r.binding?.decision === 'Approved') && <Banner tone="info" title="Nothing to upload" text={r.policyNo ? `Policy ${r.policyNo} is already issued.` : 'Approve binding before uploading the policy.'} />}
-      {r && !issued && r.status === 'Binding' && r.binding?.decision === 'Approved' && (
+      {r && !issued && r.status === 'Documents pending' && (
+        <Blocks screen="i-upload-docs" blocks={[
+          { kind: 'banner', tone: 'info', title: 'Waiting for documents', text: 'ASIB is collecting the cover-note documents from the customer. You can upload the policy once all three are received.', span: 12 },
+          ...(documentChecklist(r, 12) ? [documentChecklist(r, 12)!] : []),
+        ]} />
+      )}
+      {r && !issued && r.status !== 'Awaiting policy' && r.status !== 'Documents pending' && <Banner tone="info" title="Nothing to upload" text={r.policyNo ? `Policy ${r.policyNo} is already issued.` : 'Approve binding before uploading the policy.'} />}
+      {r && !issued && r.status === 'Awaiting policy' && (
         <main className="ibg-grid">
           <Card span={8} title="Policy" sub="Required to issue the policy to the partner and customer">
             <div className="ibg-form">

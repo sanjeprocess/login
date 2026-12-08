@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/types';
 import { useIbg } from './api';
-import { AreaField, Chip, Icon, Seg, SegField, SelectField, Switch, TextField } from './blocks';
+import { AreaField, Chip, Icon, Seg, SegField, SelectField, TextField } from './blocks';
 import { dateLong, money, timeOf } from './format';
 import { C, I } from './theme';
-import type { AddOnCode, PlanCode, PriceResult, Quote, QuoteInput, RequestStatus } from './types';
+import type { AddOnCode, PlanCode, PriceResult, Quote, QuoteInput, RequestStatus, Usage } from './types';
 import { useWorkspaceSession, Workspace } from './Workspace';
 
-const LABELS = ['Product', 'Policy type', 'Pre-qualification', 'Details', 'Plans', 'Add-ons', 'Policyholder', 'Preview', 'Agreement', 'Consent', 'Submitted'];
+/** Round 2 order: the policy type is a toggle on Policyholder and add-ons are chosen on Details. */
+const LABELS = ['Product', 'Policyholder', 'Pre-qualification', 'Details', 'Plans', 'Preview', 'Agreement', 'Consent', 'Submitted'];
+const S = { product: 0, holder: 1, prequal: 2, details: 3, plans: 4, preview: 5, agreement: 6, consent: 7, done: 8 } as const;
 const QS: [string, string][] = [
   ['The driver holds a valid driving licence', 'No stops the quote'],
   ['The vehicle is used only as stated, not for hire', 'No stops the quote'],
@@ -22,19 +24,17 @@ const PRODUCTS: [string, string, string][] = [
   ['Dwelling House Fire', 'Homes and contents against fire and allied perils', I.house],
   ['Personal Accident', 'Death and disablement cover for individuals', I.person],
 ];
-const TYPES: [string, string, string][] = [
-  ['Individual', 'A person insures their own vehicle. NIC required.', I.person],
-  ['Corporate', 'A company insures its vehicle. Business registration required.', I.building],
-];
+const TYPES = ['Individual', 'Corporate'] as const;
 const CATEGORIES = ['Motor car', 'Dual purpose (van / cab)', 'SUV / Jeep', 'Motorcycle', 'Three-wheeler', 'Lorry'];
 const PLANS: [PlanCode, string][] = [['COMP', 'Comprehensive'], ['TPFT', 'Third Party Fire & Theft'], ['TP', 'Third Party']];
-const ADDONS: [AddOnCode, string, string][] = [
-  ['SRCC', 'SRCC', 'Strikes, riots and civil commotion · up to sum insured'],
-  ['TERR', 'Terrorism', 'Up to sum insured'],
-  ['FLOOD', 'Flood', 'Natural perils incl. flood · up to sum insured · excess LKR 25,000'],
-  ['PA', 'Personal Accident', 'Driver and passengers · LKR 500,000 per seat'],
-  ['WIND', 'Windscreen', 'Up to LKR 150,000 · no excess'],
-  ['TOW', 'Towing', 'Up to LKR 25,000 per event'],
+const USAGES: Usage[] = ['Private', 'Hiring', 'Rent'];
+/** Add-on covers offered on Details (Comprehensive only). Windscreen is no longer offered. */
+export const ADDONS: [AddOnCode, string, string][] = [
+  ['SRCC', 'Riot / SRCC', 'Strikes, riots and civil commotion, up to the sum insured'],
+  ['TERR', 'Terrorism', 'Damage from terrorist acts, up to the sum insured'],
+  ['FLOOD', 'Flood', 'Flood and natural perils, up to the sum insured'],
+  ['PA', 'Personal Accident', 'Driver and passengers, LKR 500,000 per seat'],
+  ['TOW', 'Towing charges', 'Towing after an accident, up to LKR 25,000 per event'],
 ];
 const CLAIMS = ['1', '2 or more'];
 
@@ -63,7 +63,8 @@ export function QuoteWizard() {
   const [reached, setReached] = useState(0);
   const [prod, setProd] = useState(0);
   const [ptype, setPtype] = useState(0);
-  const [ans, setAns] = useState<(boolean | null)[]>([null, null, null, null, null]);
+  // All five pre-qualification answers start at Yes.
+  const [ans, setAns] = useState<(boolean | null)[]>([true, true, true, true, true]);
   const [d, setD] = useState({ category: 'Motor car', make: '', model: '', year: '', value: '', age: '', usage: 0, claims: 0 });
   const [dErr, setDErr] = useState<Record<string, string>>({});
   const [priced, setPriced] = useState<PriceResult | null>(null);
@@ -91,7 +92,7 @@ export function QuoteWizard() {
   const answers = ans.map((a) => a !== false);
   const stopIdx = [0, 1].filter((i) => ans[i] === false);
   const referIdx = [2, 3, 4].filter((i) => ans[i] === false);
-  const isStop = step === 2 && stopIdx.length > 0;
+  const isStop = step === S.prequal && stopIdx.length > 0;
   const allAnswered = ans.every((a) => a !== null);
 
   const quoteInput = (withAddOns: AddOnCode[]): QuoteInput => ({
@@ -102,7 +103,7 @@ export function QuoteWizard() {
     year: Number(d.year),
     value: num(d.value),
     driverAge: Number(d.age),
-    usage: d.usage === 0 ? 'Private' : 'Business',
+    usage: USAGES[d.usage],
     claimsLast3Years: ans[4] === false ? d.claims + 1 : 0,
     addOns: withAddOns,
     prequal: answers,
@@ -111,26 +112,6 @@ export function QuoteWizard() {
   const vehicleName = `${d.make.trim()} ${d.model.trim()} ${d.year}`.trim();
   const chosen: Quote | undefined = useMemo(() => priced?.quotes.find((q) => sel && q.insurerCode === sel.insurerCode && q.plan === sel.plan), [priced, sel]);
   const isComp = sel?.plan === 'COMP';
-
-  // Live add-on recalculation (debounced): every quote is priced again with the chosen add-ons.
-  const firstRun = useRef(true);
-  useEffect(() => {
-    if (firstRun.current) {
-      firstRun.current = false;
-      return;
-    }
-    if (!priced) return;
-    const t = setTimeout(async () => {
-      try {
-        const next = await ibg.price(token, quoteInput(addOns));
-        setPriced(next);
-      } catch (e) {
-        setPriceErr((e as ApiError).message);
-      }
-    }, 300);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addOns]);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -181,7 +162,7 @@ export function QuoteWizard() {
         setSel(firstComp ? { insurerCode: firstComp.insurerCode, plan: firstComp.plan } : null);
         setPlanTab(0);
       }
-      goStep(4);
+      goStep(S.plans);
     } catch (e) {
       setPriceErr((e as ApiError).message);
     } finally {
@@ -206,10 +187,10 @@ export function QuoteWizard() {
       setRequestNo(res.requestNo);
       if (agreement === 'No') {
         setFinalStatus(res.status);
-        goStep(10);
+        goStep(S.done);
         return;
       }
-      goStep(9);
+      goStep(S.consent);
       await sendCode(res.requestNo, false);
     } catch (e) {
       const err = e as ApiError;
@@ -217,7 +198,7 @@ export function QuoteWizard() {
         const mapped: Record<string, string> = {};
         for (const [k, v] of Object.entries(err.fields)) mapped[k.split('.').pop()!] = v;
         setHErr(mapped);
-        goStep(6);
+        goStep(S.holder);
       } else {
         setSubmitErr(err.message || 'The request could not be submitted. Try again.');
       }
@@ -252,7 +233,7 @@ export function QuoteWizard() {
       if (r.result === 'verified') {
         setVerifiedAt(new Date().toISOString());
         setFinalStatus(r.status ?? 'Binding');
-        goStep(10);
+        goStep(S.done);
       } else if (r.result === 'incorrect') {
         setConsent((c) => c && { ...c, attemptsLeft: r.attemptsLeft });
         setOtpErr(`That code is not correct. ${r.attemptsLeft} attempt${r.attemptsLeft === 1 ? '' : 's'} left.`);
@@ -273,62 +254,58 @@ export function QuoteWizard() {
   }
 
   function next() {
-    if (step === 0) return goStep(1);
-    if (step === 1) return goStep(2);
-    if (step === 2) return goStep(3);
-    if (step === 3) return void getQuotes();
-    if (step === 4) return goStep(5);
-    if (step === 5) return goStep(6);
-    if (step === 6) return validateHolder() && goStep(7);
-    if (step === 7) return goStep(8);
-    if (step === 8) {
+    if (step === S.product) return goStep(S.holder);
+    if (step === S.holder) return validateHolder() && goStep(S.prequal);
+    if (step === S.prequal) return goStep(S.details);
+    if (step === S.details) return void getQuotes();
+    if (step === S.plans) return goStep(S.preview);
+    if (step === S.preview) return goStep(S.agreement);
+    if (step === S.agreement) {
       if (agree === 'no') {
         if (!why.trim()) return setWhyErr('Say what the customer disagrees with.');
         return void submit('No');
       }
       return void submit('Yes');
     }
-    if (step === 9) return void verify();
+    if (step === S.consent) return void verify();
   }
 
   const insName = chosen?.insurerName ?? '';
   const planName = chosen?.planName ?? '';
-  const addOnLines = isComp && chosen ? chosen.addOnPrices.filter((a) => addOns.includes(a.code)) : [];
-  const serverLines = chosen?.addOns ?? [];
-  const base = chosen ? chosen.final - serverLines.reduce((s, a) => s + a.withTaxes, 0) : 0;
-  const total = base + addOnLines.reduce((s, a) => s + a.withTaxes, 0);
+  // Prices come back with the chosen add-ons already in Comprehensive premiums.
+  const addOnLines = isComp && chosen ? chosen.addOns : [];
+  const total = chosen?.final ?? 0;
+  const base = total - addOnLines.reduce((sum, a) => sum + a.withTaxes, 0);
   const today = priced?.quoteDate ?? new Date().toISOString().slice(0, 10);
 
   const nextDisabled =
-    (step === 0 && prod !== 0) || isStop || (step === 2 && !allAnswered) || (step === 3 && pricing) || (step === 4 && !chosen) ||
-    (step === 8 && (agree === null || submitting)) || (step === 9 && (submitting || !consent || consent.failed));
-  const nextText = ['Continue', 'Continue', isStop ? 'Quote stopped' : 'Continue', pricing ? 'Getting quotes…' : 'Get quotes', chosen ? `Continue with ${insName}` : 'Choose a plan', 'Continue', 'Preview', 'Continue', agree === 'no' ? 'Send to underwriter' : submitting ? 'Submitting…' : 'Continue', submitting ? 'Verifying…' : 'Verify and submit', ''][step];
+    (step === S.product && prod !== 0) || isStop || (step === S.prequal && !allAnswered) || (step === S.details && pricing) || (step === S.plans && !chosen) ||
+    (step === S.agreement && (agree === null || submitting)) || (step === S.consent && (submitting || !consent || consent.failed));
+  const nextText = ['Continue', 'Continue', isStop ? 'Quote stopped' : 'Continue', pricing ? 'Getting quotes…' : 'Get quotes', chosen ? `Continue with ${insName}` : 'Choose a plan', 'Continue', agree === 'no' ? 'Send to underwriter' : submitting ? 'Submitting…' : 'Continue', submitting ? 'Verifying…' : 'Verify and submit', ''][step];
 
   const T: [string, string][] = [
     ['Choose a product', 'What does the customer want to insure?'],
-    ['Policy type', 'Who is the policyholder?'],
+    ['Policyholder details', 'Who is insured, the vehicle and the finance facility.'],
     ['Pre-qualification', 'Ask the customer these five questions. Some answers stop or refer the quote.'],
-    ['Pre-quote details', 'Enough to price the vehicle. Full details come later.'],
+    ['Pre-quote details', 'Enough to price the vehicle, and any add-on covers the customer wants.'],
     ['Plans and premium', `Quotes from each insurer for ${vehicleName}, sum insured LKR ${money(num(d.value))}.`],
-    ['Add-on covers', 'Optional extra cover. The premium updates as you switch them on.'],
-    ['Policyholder details', 'Needed for the proposal form and the policy.'],
     ['Preview', 'Check everything with the customer before asking for agreement.'],
     ['Customer agreement', 'Record whether the customer accepts the quotation.'],
     ['Customer consent', 'The customer confirms with a one-time code sent to their mobile.'],
     ['Request submitted', finalStatus === 'Referred' && !verifiedAt ? `Sent to ${insName}'s underwriter on ${dateLong(new Date().toISOString())}.` : `Consent verified on ${dateLong(verifiedAt ?? undefined)} at ${timeOf(verifiedAt ?? undefined)}.`],
   ];
-  const subtitle = step <= 3 ? `Motor · draft started ${dateLong(startedAt)}, ${timeOf(startedAt)}` : ['Motor', h.name.trim(), vehicleName].filter(Boolean).join(' · ');
+  const subtitle = step <= S.details ? `Motor · draft started ${dateLong(startedAt)}, ${timeOf(startedAt)}` : ['Motor', h.name.trim(), vehicleName].filter(Boolean).join(' · ');
   const locked = requestNo !== null;
 
   // ----- step bodies -----
 
   const tiles = (list: [string, string, string][], on: number, pick: (i: number) => void, label: string) => (
     <div role="radiogroup" aria-label={label} className="ibg-products">
-      {list.map(([t, s, icon], j) => (
+      {list.map(([t, sub, icon], j) => (
         <button key={t} type="button" role="radio" aria-checked={j === on} className="ibg-product" onClick={() => pick(j)}>
           <span className="ibg-product-icon"><Icon d={icon} size={24} /></span>
           <b>{t}</b>
-          <span>{s}</span>
+          <span>{sub}</span>
         </button>
       ))}
     </div>
@@ -337,6 +314,7 @@ export function QuoteWizard() {
   const setA = (i: number, v: boolean) => setAns(ans.map((a, j) => (j === i ? v : a)));
   const field = (k: keyof typeof d) => (v: string) => setD({ ...d, [k]: v });
   const hField = (k: keyof Holder) => (v: string) => setH({ ...h, [k]: v });
+  const toggleAddOn = (code: AddOnCode) => setAddOns(addOns.includes(code) ? addOns.filter((a) => a !== code) : [...addOns, code]);
   const onDigit = (i: number, v: string) => {
     const c = v.replace(/\D/g, '').slice(-1);
     const nd = digits.map((x, j) => (j === i ? c : x));
@@ -355,6 +333,7 @@ export function QuoteWizard() {
   };
 
   const planQuotes = (priced?.quotes ?? []).filter((q) => q.plan === PLANS[planTab][0]);
+  const policyTypeLabel = TYPES[ptype];
 
   return (
     <Workspace role="finance" active="quote" h={{ pre: 'Quick quote', sub: subtitle }}>
@@ -363,7 +342,7 @@ export function QuoteWizard() {
           {LABELS.map((l, i) => {
             const done = i < step;
             const cur = i === step;
-            const canGo = !locked && i <= reached && i < 9 && i !== step;
+            const canGo = !locked && i <= reached && i < S.consent && i !== step;
             return (
               <li key={l}>
                 {i < LABELS.length - 1 && <span className="ln" style={{ background: i < step ? C.blue : C.line }} />}
@@ -385,8 +364,8 @@ export function QuoteWizard() {
         </ol>
       </nav>
       <div className="ibg-steps-compact">
-        <div><b>Step {step + 1} of 11 · {LABELS[step]}</b><span style={{ color: C.muted }}>Next: {LABELS[Math.min(step + 1, 10)]}</span></div>
-        <span className="bar"><span style={{ width: `${Math.round(((step + 1) / 11) * 100)}%` }} /></span>
+        <div><b>Step {step + 1} of {LABELS.length} · {LABELS[step]}</b><span style={{ color: C.muted }}>Next: {LABELS[Math.min(step + 1, LABELS.length - 1)]}</span></div>
+        <span className="bar"><span style={{ width: `${Math.round(((step + 1) / LABELS.length) * 100)}%` }} /></span>
       </div>
 
       <div className="ibg-q-row">
@@ -397,7 +376,7 @@ export function QuoteWizard() {
               <p>{T[step][1]}</p>
             </div>
 
-            {step === 0 && (
+            {step === S.product && (
               <>
                 {tiles(PRODUCTS, prod, setProd, 'Product')}
                 {prod !== 0 && (
@@ -405,9 +384,42 @@ export function QuoteWizard() {
                 )}
               </>
             )}
-            {step === 1 && tiles(TYPES, ptype, setPtype, 'Policy type')}
 
-            {step === 2 && (
+            {step === S.holder && (
+              <>
+                <div className="ibg-holder-type">
+                  <span id="ptype-l">Policyholder type</span>
+                  <Seg options={[...TYPES]} value={ptype} onChange={(i) => { setPtype(i); setHErr({ ...hErr, nic: '' }); }} label="Policyholder type" className="lg" />
+                </div>
+                <div className="ibg-fgroup">
+                  <h3>Customer</h3>
+                  <div className="ibg-fgrid">
+                    <TextField id="cn" label={ptype === 0 ? 'Full name' : 'Company name'} full value={h.name} onChange={hField('name')} error={hErr.name} />
+                    <TextField id="nic" label={ptype === 0 ? 'NIC' : 'Business registration No'} value={h.nic} onChange={hField('nic')} hint={ptype === 0 ? '9 digits + V or X, or 12 digits' : undefined} error={hErr.nic} />
+                    <TextField id="mob" label="Mobile" type="tel" inputMode="tel" value={h.mobile} onChange={hField('mobile')} hint="The consent OTP goes to this number" error={hErr.mobile} />
+                    <TextField id="em" label="Email (optional)" type="email" value={h.email} onChange={hField('email')} error={hErr.email} />
+                    <TextField id="addr" label="Address" full value={h.address} onChange={hField('address')} error={hErr.address} />
+                  </div>
+                </div>
+                <div className="ibg-fgroup">
+                  <h3>Vehicle</h3>
+                  <div className="ibg-fgrid">
+                    <TextField id="reg" label="Registration No" value={h.registrationNo} onChange={hField('registrationNo')} error={hErr.registrationNo} />
+                    <TextField id="chs" label="Chassis No" value={h.chassisNo} onChange={hField('chassisNo')} error={hErr.chassisNo} />
+                    <TextField id="eng" label="Engine No" value={h.engineNo} onChange={hField('engineNo')} error={hErr.engineNo} />
+                  </div>
+                </div>
+                <div className="ibg-fgroup">
+                  <h3>Finance</h3>
+                  <div className="ibg-fgrid">
+                    <TextField id="fr" label="Finance reference" value={h.financeRef} onChange={hField('financeRef')} hint={`${session.user.partner ?? 'Partner'} facility number`} />
+                    <TextField id="fa" label="Facility amount" pre="LKR" inputMode="decimal" value={h.facility} onChange={(v) => hField('facility')(grouped(v))} />
+                  </div>
+                </div>
+              </>
+            )}
+
+            {step === S.prequal && (
               <>
                 {isStop && (
                   <div role="alert" className="ibg-alert stop">
@@ -443,21 +455,37 @@ export function QuoteWizard() {
               </>
             )}
 
-            {step === 3 && (
-              <div className="ibg-fgrid">
-                <SelectField id="cat" label="Vehicle category" value={d.category} options={CATEGORIES} onChange={field('category')} />
-                <TextField id="make" label="Make" value={d.make} onChange={field('make')} error={dErr.make} />
-                <TextField id="model" label="Model" value={d.model} onChange={field('model')} error={dErr.model} />
-                <TextField id="year" label="Year of manufacture" ph="YYYY" inputMode="numeric" value={d.year} onChange={(v) => field('year')(v.replace(/\D/g, '').slice(0, 4))} error={dErr.year} />
-                <TextField id="val" label="Vehicle value" pre="LKR" inputMode="decimal" value={d.value} onChange={(v) => field('value')(grouped(v))} hint="Market value today. Sum insured starts from this." error={dErr.value} />
-                <TextField id="age" label="Main driver age" type="number" inputMode="numeric" value={d.age} onChange={(v) => field('age')(v.replace(/\D/g, '').slice(0, 2))} error={dErr.age} />
-                {ans[4] === false && <SegField id="claims" label="Claims in the last 3 years" options={CLAIMS} value={d.claims} onChange={(i) => setD({ ...d, claims: i })} />}
-                <SegField id="use" label="Usage" full options={['Private', 'Business']} value={d.usage} onChange={(i) => setD({ ...d, usage: i })} />
-                {priceErr && <div role="alert" className="ibg-alert stop" style={{ gridColumn: '1 / -1' }}><Icon d={I.alert} size={22} color={C.red} /><span><b>Quotes are not available</b><span>{priceErr}</span></span></div>}
+            {step === S.details && (
+              <div className="ibg-details">
+                <div className="ibg-fgrid">
+                  <SelectField id="cat" label="Vehicle category" value={d.category} options={CATEGORIES} onChange={field('category')} />
+                  <TextField id="make" label="Make" value={d.make} onChange={field('make')} error={dErr.make} />
+                  <TextField id="model" label="Model" value={d.model} onChange={field('model')} error={dErr.model} />
+                  <TextField id="year" label="Year of manufacture" ph="YYYY" inputMode="numeric" value={d.year} onChange={(v) => field('year')(v.replace(/\D/g, '').slice(0, 4))} error={dErr.year} />
+                  <TextField id="val" label="Vehicle value" pre="LKR" inputMode="decimal" value={d.value} onChange={(v) => field('value')(grouped(v))} hint="Market value today. Sum insured starts from this." error={dErr.value} />
+                  <TextField id="age" label="Main driver age" type="number" inputMode="numeric" value={d.age} onChange={(v) => field('age')(v.replace(/\D/g, '').slice(0, 2))} error={dErr.age} />
+                  {ans[4] === false && <SegField id="claims" label="Claims in the last 3 years" options={CLAIMS} value={d.claims} onChange={(i) => setD({ ...d, claims: i })} />}
+                  <SegField id="use" label="Usage" full options={USAGES} value={d.usage} onChange={(i) => setD({ ...d, usage: i })} />
+                  {priceErr && <div role="alert" className="ibg-alert stop" style={{ gridColumn: '1 / -1' }}><Icon d={I.alert} size={22} color={C.red} /><span><b>Quotes are not available</b><span>{priceErr}</span></span></div>}
+                </div>
+                <fieldset className="ibg-addon-col" aria-describedby="addons-note">
+                  <legend className="sr-only">Add-on covers</legend>
+                  <h3 aria-hidden="true">Add-on covers</h3>
+                  <p id="addons-note">Optional. Added to Comprehensive premiums.</p>
+                  {ADDONS.map(([code, name, desc]) => {
+                    const on = addOns.includes(code);
+                    return (
+                      <label key={code} className={`ibg-addon-check${on ? ' on' : ''}`}>
+                        <input type="checkbox" checked={on} onChange={() => toggleAddOn(code)} aria-describedby={`addon-${code}`} />
+                        <span><b>{name}</b><small id={`addon-${code}`}>{desc}</small></span>
+                      </label>
+                    );
+                  })}
+                </fieldset>
               </div>
             )}
 
-            {step === 4 && priced && (
+            {step === S.plans && priced && (
               <>
                 <div className="ibg-plans-bar">
                   <Seg options={PLANS.map((p) => p[1])} value={planTab} onChange={setPlanTab} label="Plan" className="lg" />
@@ -467,84 +495,19 @@ export function QuoteWizard() {
                   <div role="status" className="ibg-alert info"><Icon d={I.info} size={22} color={C.blue} /><span><span>No online price from {priced.unavailable.map((u) => u.insurerName).join(', ')} today.</span></span></div>
                 )}
                 <div className="ibg-quotes">
-                  {planQuotes.map((q) => {
-                    const on = sel?.insurerCode === q.insurerCode && sel.plan === q.plan;
-                    return (
-                      <div key={`${q.insurerCode}-${q.plan}`} className={`ibg-quote${on ? ' on' : ''}`}>
-                        <div className="ibg-quote-top">
-                          <span><b>{q.insurerName}</b><small>{q.planName}</small></span>
-                          {q.referral.refer && <Chip s="Refer" />}
-                        </div>
-                        <div className="ibg-quote-prem"><small>Annual premium incl. taxes</small><b>LKR {money(q.final)}</b></div>
-                        <dl>
-                          <div><dt>Sum insured</dt><dd>{q.sumInsured === null ? 'Third-party liability' : `LKR ${money(q.sumInsured)}`}</dd></div>
-                          <div><dt>Excess</dt><dd>{q.excess ? `LKR ${q.excess.toLocaleString('en-US')}` : 'None'}</dd></div>
-                        </dl>
-                        <div className="ibg-quote-ex">
-                          <b>Key exclusions</b>
-                          {q.exclusions.map((e) => <span key={e}>· {e}</span>)}
-                          {q.referral.refer && <span className="why">{q.referral.reasons.join('. ')}. {q.insurerName}'s underwriter decides before binding.</span>}
-                        </div>
-                        <button type="button" aria-pressed={on} onClick={() => setSel({ insurerCode: q.insurerCode, plan: q.plan })}>{on ? 'Selected' : 'Select this plan'}</button>
-                      </div>
-                    );
-                  })}
+                  {planQuotes.map((q) => (
+                    <PlanTile
+                      key={`${q.insurerCode}-${q.plan}`}
+                      q={q}
+                      on={sel?.insurerCode === q.insurerCode && sel.plan === q.plan}
+                      onSelect={() => setSel({ insurerCode: q.insurerCode, plan: q.plan })}
+                    />
+                  ))}
                 </div>
               </>
             )}
 
-            {step === 5 && chosen && (
-              <>
-                {!isComp && (
-                  <div role="status" className="ibg-alert info"><Icon d={I.info} size={22} color={C.blue} /><span><span>Add-on covers come with Comprehensive plans only. {planName} has none.</span></span></div>
-                )}
-                <ul className="ibg-addons">
-                  {ADDONS.map(([code, t, s]) => {
-                    const on = addOns.includes(code);
-                    const price = isComp ? chosen.addOnPrices.find((a) => a.code === code)?.amount ?? 0 : 0;
-                    return (
-                      <li key={code} className={`ibg-addon${on ? ' on' : ''}`}>
-                        <span><b>{t}</b><small>{s}</small></span>
-                        <span className="ibg-addon-price">{isComp ? `+ LKR ${money(price)}` : '—'}</span>
-                        <Switch on={on} label={t} disabled={!isComp} onToggle={() => setAddOns(on ? addOns.filter((a) => a !== code) : [...addOns, code])} />
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-
-            {step === 6 && (
-              <>
-                <div className="ibg-fgroup">
-                  <h3>Customer</h3>
-                  <div className="ibg-fgrid">
-                    <TextField id="cn" label="Full name" full value={h.name} onChange={hField('name')} error={hErr.name} />
-                    <TextField id="nic" label={ptype === 0 ? 'NIC' : 'Business registration No'} value={h.nic} onChange={hField('nic')} hint={ptype === 0 ? '9 digits + V or X, or 12 digits' : undefined} error={hErr.nic} />
-                    <TextField id="mob" label="Mobile" type="tel" inputMode="tel" value={h.mobile} onChange={hField('mobile')} hint="The consent OTP goes to this number" error={hErr.mobile} />
-                    <TextField id="em" label="Email (optional)" type="email" value={h.email} onChange={hField('email')} error={hErr.email} />
-                    <TextField id="addr" label="Address" full value={h.address} onChange={hField('address')} error={hErr.address} />
-                  </div>
-                </div>
-                <div className="ibg-fgroup">
-                  <h3>Vehicle</h3>
-                  <div className="ibg-fgrid">
-                    <TextField id="reg" label="Registration No" value={h.registrationNo} onChange={hField('registrationNo')} error={hErr.registrationNo} />
-                    <TextField id="chs" label="Chassis No" value={h.chassisNo} onChange={hField('chassisNo')} error={hErr.chassisNo} />
-                    <TextField id="eng" label="Engine No" value={h.engineNo} onChange={hField('engineNo')} error={hErr.engineNo} />
-                  </div>
-                </div>
-                <div className="ibg-fgroup">
-                  <h3>Finance</h3>
-                  <div className="ibg-fgrid">
-                    <TextField id="fr" label="Finance reference" value={h.financeRef} onChange={hField('financeRef')} hint={`${session.user.partner ?? 'Partner'} facility number`} />
-                    <TextField id="fa" label="Facility amount" pre="LKR" inputMode="decimal" value={h.facility} onChange={(v) => hField('facility')(grouped(v))} />
-                  </div>
-                </div>
-              </>
-            )}
-
-            {step === 7 && chosen && (
+            {step === S.preview && chosen && (
               <>
                 <div className="ibg-pv-actions">
                   {([['Print', I.print], ['Save PDF', I.pdf], ['Email quotation', I.mail], ['Generate proposal form', I.form]] as const).map(([l, icon]) => (
@@ -563,11 +526,11 @@ export function QuoteWizard() {
                   ))}
                 </div>
                 {([
-                  ['Product', 0, [['Product', 'Motor'], ['Policy type', ptype === 0 ? 'Individual' : 'Corporate']]],
-                  ['Pre-qualification', 2, [['Answers', ans.every((a) => a) ? 'All five answered Yes' : `${ans.filter((a) => a === false).length} answered No`], ['Outcome', referIdx.length || chosen.referral.refer ? 'Referred to the underwriter' : 'Continue, no referral']]],
-                  ['Vehicle', 3, [['Vehicle', vehicleName], ['Value', `LKR ${money(num(d.value))}`], ['Usage', d.usage === 0 ? 'Private' : 'Business'], ['Registration', h.registrationNo || '—']]],
-                  ['Plan and add-ons', 4, [['Insurer and plan', `${insName} · ${planName}`], ['Plan premium', `LKR ${money(base)}`], ['Add-ons', addOnLines.length ? addOnLines.map((l) => l.name).join(', ') : 'None'], ['Total a year', `LKR ${money(total)}`]]],
-                  ['Policyholder', 6, [['Customer', h.name], [ptype === 0 ? 'NIC' : 'Business reg No', h.nic], ['Mobile', h.mobile], ['Finance ref', h.financeRef || '—']]],
+                  ['Product', S.product, [['Product', 'Motor']]],
+                  ['Policyholder', S.holder, [['Policy type', policyTypeLabel], ['Customer', h.name], [ptype === 0 ? 'NIC' : 'Business reg No', h.nic], ['Mobile', h.mobile], ['Registration', h.registrationNo || '—'], ['Finance ref', h.financeRef || '—']]],
+                  ['Pre-qualification', S.prequal, [['Answers', ans.every((a) => a) ? 'All five answered Yes' : `${ans.filter((a) => a === false).length} answered No`], ['Outcome', referIdx.length || chosen.referral.refer ? 'Referred to the underwriter' : 'Continue, no referral']]],
+                  ['Vehicle and add-ons', S.details, [['Vehicle', vehicleName], ['Value', `LKR ${money(num(d.value))}`], ['Usage', USAGES[d.usage]], ['Add-on covers', isComp ? (addOnLines.length ? addOnLines.map((l) => l.name).join(', ') : 'None') : 'None (Comprehensive only)']]],
+                  ['Plan', S.plans, [['Insurer and plan', `${insName} · ${planName}`], ['Plan premium', `LKR ${money(base)}`], ['Total a year', `LKR ${money(total)}`]]],
                 ] as [string, number, [string, string][]][]).map(([title, at, rows]) => (
                   <div key={title} className="ibg-pv">
                     <div><h3>{title}</h3><button type="button" className="ibg-pv-edit" aria-label={`Edit ${title}`} onClick={() => setStep(at)}>Edit</button></div>
@@ -577,7 +540,7 @@ export function QuoteWizard() {
               </>
             )}
 
-            {step === 8 && chosen && (
+            {step === S.agreement && chosen && (
               <>
                 <div className="ibg-agree">
                   <b>Does the customer agree to the quotation and proposal?</b>
@@ -600,7 +563,7 @@ export function QuoteWizard() {
               </>
             )}
 
-            {step === 9 && (
+            {step === S.consent && (
               <>
                 {consent?.resent && !consent.failed && (
                   <div role="alert" className="ibg-alert warn">
@@ -652,7 +615,7 @@ export function QuoteWizard() {
               </>
             )}
 
-            {step === 10 && requestNo && (
+            {step === S.done && requestNo && (
               <div className="ibg-done">
                 <span className="ibg-done-icon"><Icon d={I.check} size={26} sw={2.4} color={C.green} /></span>
                 <div className="ibg-done-no"><small>Request number</small><b>{requestNo}</b></div>
@@ -660,7 +623,7 @@ export function QuoteWizard() {
                   <div><dt>Next status</dt><dd><Chip s={finalStatus ?? 'Binding'} /></dd></div>
                   <div>
                     <dt>What happens now</dt>
-                    <dd>{finalStatus === 'Referred' ? `${insName}'s underwriter reviews the request. You will see their answer in My requests.` : `${insName} approves and binds cover, then uploads the policy, card and QR.`}</dd>
+                    <dd>{finalStatus === 'Referred' ? `${insName}'s underwriter reviews the request. You will see their answer in My requests.` : `${insName} approves binding and the gateway issues a cover note. ASIB then collects the vehicle photos, valuation report and signed proposal before the policy is issued.`}</dd>
                   </div>
                 </dl>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
@@ -670,13 +633,12 @@ export function QuoteWizard() {
             )}
           </div>
 
-          {step < 10 && (
+          {step < S.done && (
             <div className="ibg-q-foot">
-              <button type="button" className="ibg-back" style={{ visibility: step === 0 || step === 9 ? 'hidden' : 'visible' }} onClick={() => setStep(Math.max(0, step - 1))}>
+              <button type="button" className="ibg-back" style={{ visibility: step === S.product || step === S.consent ? 'hidden' : 'visible' }} onClick={() => setStep(Math.max(0, step - 1))}>
                 <Icon d={I.back} size={18} sw={2} />Back
               </button>
               <span>
-                {step === 5 && <button type="button" className="ibg-skip" onClick={() => { setAddOns([]); goStep(6); }}>Skip add-ons</button>}
                 <button type="button" className="ibg-next" disabled={nextDisabled} onClick={next}>
                   {nextText}<Icon d={I.next} size={18} sw={2} />
                 </button>
@@ -685,7 +647,7 @@ export function QuoteWizard() {
           )}
         </section>
 
-        {step >= 4 && step <= 9 && chosen && (
+        {step >= S.plans && step <= S.consent && chosen && (
           <aside aria-label="Premium summary" className="ibg-summary">
             <span>Premium summary</span>
             <div className="ibg-summary-head">
@@ -705,5 +667,49 @@ export function QuoteWizard() {
         )}
       </div>
     </Workspace>
+  );
+}
+
+/**
+ * Plan tile: insurer, premium (Comprehensive includes the chosen add-ons), sum insured, what's covered,
+ * and the key exclusions in a dropdown that expands the tile in place (hidden when there are none).
+ */
+export function PlanTile({ q, on, onSelect }: { q: Quote; on: boolean; onSelect: () => void }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const comp = q.plan === 'COMP';
+  const included = comp ? q.addOns.map((a) => a.name) : [];
+  return (
+    <div className={`ibg-quote${on ? ' on' : ''}`} data-testid={`tile-${q.insurerCode}-${q.plan}`}>
+      <div className="ibg-quote-top">
+        <span><b>{q.insurerName}</b><small>{q.planName}</small></span>
+        {q.referral.refer && <Chip s="Refer" />}
+      </div>
+      <div className="ibg-quote-prem">
+        <small>{comp && included.length ? 'Annual premium incl. taxes and add-ons' : 'Annual premium incl. taxes'}</small>
+        <b>LKR {money(q.final)}</b>
+      </div>
+      <dl>
+        <div><dt>Sum insured</dt><dd>{q.sumInsured === null ? 'Third-party liability' : `LKR ${money(q.sumInsured)}`}</dd></div>
+      </dl>
+      {comp && included.length > 0 && <span className="ibg-quote-addons">Includes {included.join(', ')}</span>}
+      {!comp && <span className="ibg-quote-note">Add-on covers apply to Comprehensive only</span>}
+      {q.coverage.length > 0 && (
+        <div className="ibg-quote-cover">
+          <b>What's covered</b>
+          <ul>{q.coverage.map((c) => <li key={c}><Icon d={I.check} size={14} sw={2.4} color={C.green} />{c}</li>)}</ul>
+        </div>
+      )}
+      {q.exclusions.length > 0 && (
+        <div className="ibg-quote-ex">
+          <button type="button" className="ibg-ex-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+            Key exclusions<Icon d={I.chevron} size={16} sw={2} />
+          </button>
+          {open && <ul id={listId} className="ibg-ex-list">{q.exclusions.map((e) => <li key={e}>· {e}</li>)}</ul>}
+        </div>
+      )}
+      {q.referral.refer && <span className="ibg-quote-note" style={{ color: C.amber }}>{q.referral.reasons.join('. ')}. {q.insurerName}'s underwriter decides before binding.</span>}
+      <button type="button" aria-pressed={on} onClick={onSelect}>{on ? 'Selected' : 'Select this plan'}</button>
+    </div>
   );
 }

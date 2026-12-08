@@ -2,7 +2,17 @@
 
 export type PlanCode = 'COMP' | 'TPFT' | 'TP';
 export type AddOnCode = 'SRCC' | 'TERR' | 'FLOOD' | 'PA' | 'WIND' | 'TOW';
-export type RequestStatus = 'Quoting' | 'Awaiting consent' | 'Referred' | 'Binding' | 'Policy issued' | 'Declined' | 'Expired';
+export type RequestStatus =
+  | 'Quoting' | 'Awaiting consent' | 'Referred' | 'Binding' | 'Documents pending' | 'Awaiting policy'
+  | 'Policy issued' | 'Declined' | 'Expired';
+export type Usage = 'Private' | 'Hiring' | 'Rent';
+export type DocState = 'Pending' | 'Received';
+export type DocumentKey = 'photos' | 'valuation' | 'proposal';
+export const DOCUMENT_ROWS: [DocumentKey, string][] = [['photos', 'Vehicle photos'], ['valuation', 'Valuation report'], ['proposal', 'Signed proposal']];
+/** Statuses that count as a policy still pending (management dashboard). */
+export const PENDING_STATUSES: RequestStatus[] = ['Awaiting consent', 'Referred', 'Binding', 'Documents pending', 'Awaiting policy'];
+/** Closed statuses (nothing left to do). */
+export const CLOSED_STATUSES: RequestStatus[] = ['Policy issued', 'Declined', 'Expired'];
 
 export interface QuoteInput {
   policyType: 'Individual' | 'Corporate';
@@ -12,7 +22,7 @@ export interface QuoteInput {
   year: number;
   value: number;
   driverAge: number;
-  usage: 'Private' | 'Business';
+  usage: Usage;
   claimsLast3Years: number;
   addOns: AddOnCode[];
   prequal: boolean[];
@@ -44,7 +54,9 @@ export interface Quote {
   taxes: number;
   final: number;
   sumInsured: number | null;
-  excess: number;
+  /** "What's covered" (3-5 lines from the insurer config). */
+  coverage: string[];
+  /** Key exclusions; empty hides the tile's dropdown. */
   exclusions: string[];
   referral: { refer: boolean; reasons: string[] };
   validUntil: string;
@@ -88,11 +100,25 @@ export interface StoredDocument {
   uploadedBy: string;
 }
 
+export interface CoverNote {
+  no: string;
+  url: string;
+  at: string;
+}
+
+export interface DocumentsStatus {
+  photos: DocState;
+  valuation: DocState;
+  proposal: DocState;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 export interface GatewayRequest {
   requestNo: string;
   createdAt: string;
   updatedAt: string;
-  createdBy: { userCode: string; name: string };
+  createdBy: { userCode: string; name: string; epfNo?: string };
   partnerCode: string;
   partnerName: string;
   branch: string;
@@ -108,7 +134,8 @@ export interface GatewayRequest {
   vehicle: { category: string; make: string; model: string; year: number; value: number; usage: string; registrationNo: string; chassisNo: string; engineNo: string };
   customer: { name: string; nic: string; mobile: string; email?: string; address: string };
   finance: { reference: string; facilityAmount?: number };
-  quote: Quote;
+  /** The stored quote keeps the excess (policy documents); tiles never show it. */
+  quote: Quote & { excess?: number };
   addOns: AddOnCode[];
   agreement: 'Yes' | 'No';
   status: RequestStatus;
@@ -127,6 +154,8 @@ export interface GatewayRequest {
   };
   consent: { maskedMobile: string; rounds: number; attemptsLeft: number; sentAt?: string; verifiedAt?: string; result?: 'Verified' | 'Failed' };
   binding?: { decision: 'Approved' | 'Rejected'; coverStart: string; note?: string; by: string; at: string };
+  coverNote?: CoverNote;
+  documentsStatus?: DocumentsStatus;
   policyNo?: string;
   timeline: TimelineEvent[];
   documents: StoredDocument[];
@@ -215,8 +244,34 @@ export interface AsibOverview {
   olderThan24h: number;
   quotesToday: number;
   policiesIssued: number;
-  pipeline: Record<'quoting' | 'referred' | 'awaitingConsent' | 'binding', { count: number; note: string }>;
+  /** Distinct active partner branches in the finance users view. */
+  branches: { count: number; note: string };
+  /** Mean time from request to cover note, all partners. */
+  averageTurnaround: { minutes: number | null; label: string; note: string };
+  pipeline: Record<'quoting' | 'referred' | 'awaitingConsent' | 'binding' | 'documentsPending' | 'awaitingPolicy', { count: number; note: string }>;
   attention: GatewayRequest[];
+}
+
+export type DashboardPeriod = 'month' | 'quarter' | 'year';
+
+/** GET /partner/dashboard: a branch user's branch, or every branch for partner management. */
+export interface PartnerDashboard {
+  period: DashboardPeriod;
+  from: string;
+  to: string;
+  scope: { partnerCode: string; branch: string; allBranches: boolean };
+  kpis: {
+    policiesCompleted: number;
+    policiesPending: number;
+    commissionEarned: number;
+    premiumEarned: number;
+    averageTurnaround: { minutes: number | null; label: string; count: number };
+  };
+  monthly: { month: number; issued: number; premium: number; commission: number }[];
+  branches: { branch: string; requests: number; pending: number; issued: number; premium: number; commission: number }[];
+  insurers: { insurerCode: string; insurerName: string; issued: number; premium: number; commission: number; sharePct: number }[];
+  collection: { status: 'Paid' | 'Payment pending' | 'Overdue'; count: number; premium: number }[];
+  renewals: { policyNo: string; customerName: string; vehicle: string; insurerName: string; branch: string; endDate: string; premium: number; daysLeft: number }[];
 }
 
 export interface GatewayMeta {
@@ -237,13 +292,17 @@ export interface IbgApi {
 
   insurerQueue(token: string, type: 'referrals' | 'bindings' | 'uploads' | 'all'): Promise<GatewayRequest[]>;
   referralDecision(token: string, requestNo: string, input: { decision: 'Approved' | 'Approved with loading' | 'Declined'; loadingPct?: number; reason: string }): Promise<{ status: RequestStatus; revisedPremium?: number }>;
-  binding(token: string, requestNo: string, input: { decision: 'approve' | 'reject'; coverStart: string; note?: string }): Promise<{ status: RequestStatus }>;
+  binding(token: string, requestNo: string, input: { decision: 'approve' | 'reject'; coverStart: string; note?: string }): Promise<{ status: RequestStatus; coverNote?: CoverNote }>;
   uploadPolicy(token: string, requestNo: string, input: { policyNo: string; startDate: string; endDate: string; policyPdf?: File; card?: File; qr?: File }): Promise<{ status: RequestStatus; policyNo: string }>;
 
   listPolicies(token: string): Promise<Policy[]>;
   getPolicy(token: string, policyNo: string): Promise<Policy>;
 
+  partnerDashboard(token: string, period: DashboardPeriod): Promise<PartnerDashboard>;
+
   asibOverview(token: string): Promise<AsibOverview>;
+  /** ASIB marks cover-note documents received (true) or back to pending (false). */
+  updateDocuments(token: string, requestNo: string, patch: Partial<Record<DocumentKey, boolean>>): Promise<{ status: RequestStatus; documentsStatus: DocumentsStatus }>;
   asibQueue(token: string): Promise<GatewayRequest[]>;
   listInsurers(token: string): Promise<InsurerSettings[]>;
   updateInsurer(token: string, code: string, patch: Partial<Pick<InsurerSettings, 'pricingMethod' | 'bindingMethod' | 'quoteApiUrl' | 'acceptReferrals' | 'referralHours'>>): Promise<InsurerSettings>;

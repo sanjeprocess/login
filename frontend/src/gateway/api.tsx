@@ -57,7 +57,10 @@ export class HttpIbgApi implements IbgApi {
   listPolicies: IbgApi['listPolicies'] = (t) => this.call('GET', '/policies', t);
   getPolicy: IbgApi['getPolicy'] = (t, no) => this.call('GET', `/policies/${this.e(no)}`, t);
 
+  partnerDashboard: IbgApi['partnerDashboard'] = (t, period) => this.call('GET', `/partner/dashboard?period=${period}`, t);
+
   asibOverview: IbgApi['asibOverview'] = (t) => this.call('GET', '/asib/overview', t);
+  updateDocuments: IbgApi['updateDocuments'] = (t, no, patch) => this.call('POST', `/asib/requests/${this.e(no)}/documents`, t, { body: patch });
   asibQueue: IbgApi['asibQueue'] = (t) => this.call('GET', '/asib/queue', t);
   listInsurers: IbgApi['listInsurers'] = (t) => this.call('GET', '/asib/insurers', t);
   updateInsurer: IbgApi['updateInsurer'] = (t, code, patch) => this.call('PUT', `/asib/insurers/${this.e(code)}`, t, { body: patch });

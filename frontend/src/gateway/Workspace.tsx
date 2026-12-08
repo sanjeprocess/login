@@ -1,17 +1,23 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApi } from '../api/client';
-import type { Session } from '../api/types';
+import type { Session, SessionUser } from '../api/types';
 import { setAppSession, useSession } from '../lib/session';
 import { useIbg } from './api';
 import { Icon } from './blocks';
 import { initials } from './format';
 import { C, I } from './theme';
+import { CLOSED_STATUSES } from './types';
 import './gateway.css';
 
 export type Role = 'finance' | 'insurer' | 'asib';
 
 type MenuItem = [id: string, label: string, icon: string, to: string, countKey?: string] | [id: string, label: string];
+
+/** Partner management ("All branches"): dashboard and policies only. */
+const MANAGEMENT_MENU: MenuItem[] = [['dash', 'Dashboard', I.chart, '/p/dashboard'], ['pol', 'Policies', I.renew, '/p/policies']];
+
+export const isManagement = (u: Pick<SessionUser, 'role' | 'access'>) => u.role === 'finance' && u.access === 'All branches';
 
 /** Menus from the design (MENUS in COMP.Main). Partner = finance user. */
 const MENUS: Record<Role, MenuItem[]> = {
@@ -33,7 +39,7 @@ export function useWorkspaceSession(role: Role): Session {
 
 function orgLine(s: Session) {
   const u = s.user;
-  if (u.role === 'finance') return [u.partner, u.branch].filter(Boolean).join(' · ');
+  if (u.role === 'finance') return [u.partner, isManagement(u) ? 'All branches' : u.branch].filter(Boolean).join(' · ');
   if (u.role === 'insurer') return `${u.insurer ?? 'Insurer'} · Motor underwriting`;
   return `ASIB · ${u.team || 'Motor desk'}`;
 }
@@ -49,7 +55,7 @@ function useCounts(role: Role, token: string) {
       try {
         if (role === 'finance') {
           const all = await ibg.listRequests(token);
-          if (live) setCounts({ open: all.filter((r) => !['Policy issued', 'Declined', 'Expired'].includes(r.status)).length });
+          if (live) setCounts({ open: all.filter((r) => !CLOSED_STATUSES.includes(r.status)).length });
         } else if (role === 'insurer') {
           const [referrals, bindings, uploads] = await Promise.all([ibg.insurerQueue(token, 'referrals'), ibg.insurerQueue(token, 'bindings'), ibg.insurerQueue(token, 'uploads')]);
           if (live) setCounts({ referrals: referrals.length, bindings: bindings.length, uploads: uploads.length });
@@ -103,7 +109,7 @@ export function Workspace({ role, active, h, children }: { role: Role; active: s
           <span className="ibg-logo">IBG</span>
           <span className="ibg-brand-name"><span>Insurance Brokers</span><span>Gateway</span></span>
         </div>
-        {MENUS[role].map((m) => {
+        {(isManagement(session.user) ? MANAGEMENT_MENU : MENUS[role]).map((m) => {
           if (m.length === 2) return <span key={m[0]} className="ibg-group">{m[1]}</span>;
           const [id, label, icon, to, countKey] = m;
           const count = countKey ? counts[countKey] : undefined;
@@ -147,6 +153,7 @@ export function Workspace({ role, active, h, children }: { role: Role; active: s
               <span className="ibg-avatar">{initials(session.user.name)}</span>
               <span className="ibg-user-text">
                 <b>{session.user.name}</b>
+                {session.user.role === 'finance' && session.user.epfNo && <span className="ibg-user-epf">EPF {session.user.epfNo}</span>}
                 <span>{orgLine(session)}</span>
                 <button type="button" className="ibg-signout" onClick={signOut}>Sign out</button>
               </span>

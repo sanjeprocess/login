@@ -31,7 +31,7 @@ export function useRequestFilters(rows: GatewayRequest[], statuses: string[], ra
   return { q, setQ, chipOn: (i: number) => on.includes(i), toggle, range, setRange, filtered };
 }
 
-const PARTNER_STATUSES = ['All', 'Quoting', 'Awaiting consent', 'Referred', 'Binding', 'Policy issued', 'Declined'];
+const PARTNER_STATUSES = ['All', 'Quoting', 'Awaiting consent', 'Referred', 'Binding', 'Documents pending', 'Awaiting policy', 'Policy issued', 'Declined'];
 
 export function partnerRow(r: GatewayRequest): Cell[] {
   return [

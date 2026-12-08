@@ -3,6 +3,10 @@ import type {
   AddOnCode,
   AddOnPrice,
   AuditEntry,
+  CoverNote,
+  DashboardPeriod,
+  DocumentKey,
+  DocumentsStatus,
   GatewayRequest,
   IbgApi,
   InsurerSettings,
@@ -13,6 +17,7 @@ import type {
   QuoteInput,
   RequestStatus,
 } from './types';
+import { DOCUMENT_ROWS, PENDING_STATUSES } from './types';
 
 /*
  * In-browser gateway for mock mode and tests. Its illustrative rating is local to the demo;
@@ -33,27 +38,36 @@ const CAT: Record<string, [number, number, number, number]> = {
   Lorry: [3.0, 1.2, 5000, 25000],
 };
 const ADD: Record<AddOnCode, [string, number, number]> = {
-  SRCC: ['SRCC', 0.05, 0],
+  SRCC: ['Riot / SRCC', 0.05, 0],
   TERR: ['Terrorism', 0.025, 0],
   FLOOD: ['Flood', 0.1, 0],
   PA: ['Personal Accident', 0, 1500],
   WIND: ['Windscreen', 0, 1000],
-  TOW: ['Towing', 0, 500],
+  TOW: ['Towing charges', 0, 500],
 };
 const PLAN_NAMES: Record<PlanCode, string> = { COMP: 'Comprehensive', TPFT: 'Third Party Fire & Theft', TP: 'Third Party' };
 
 interface MockInsurer extends InsurerSettings {
   compPoints: number;
   fee: number;
+  commissionPct: number;
   excess: Record<PlanCode, number>;
+  coverage: Record<PlanCode, string[]>;
   exclusions: Record<PlanCode, string[]>;
 }
 
 const tpEx = ['Any damage to own vehicle', 'Driver injury'];
+const TP_COVER = ['Third-party injury and death', 'Third-party property damage', 'Legal liability as required by law'];
+const TPFT_COVER = ['Fire damage to your vehicle', 'Theft of your vehicle', 'Third-party injury and property damage'];
+const COVERAGE: Record<string, Record<PlanCode, string[]>> = {
+  'INS-A': { COMP: ['Accidental damage to your vehicle', 'Fire and theft', 'Third-party injury and property damage', 'Free towing up to 50 km', 'Island-wide claims at any authorised garage'], TPFT: TPFT_COVER, TP: TP_COVER },
+  'INS-B': { COMP: ['Accidental damage to your vehicle', 'Fire and theft', 'Third-party injury and property damage', 'Natural perils except flood', '24-hour accident hotline'], TPFT: [...TPFT_COVER, 'Towing after theft recovery'], TP: TP_COVER },
+  'INS-C': { COMP: ['Accidental damage to your vehicle', 'Fire and theft', 'Third-party injury and property damage', 'Free towing up to 50 km'], TPFT: TPFT_COVER, TP: TP_COVER },
+};
 const INSURERS: MockInsurer[] = [
-  { code: 'INS-A', name: 'Insurer A', active: true, products: 'Motor, Travel, Fire', pricingMethod: 'Macro', bindingMethod: 'Portal', pricingVersion: 'INS-A-v1', acceptReferrals: true, referralHours: 4, quoteApiUrl: '', compPoints: 0, fee: 500, excess: { COMP: 30000, TPFT: 15000, TP: 0 }, exclusions: { COMP: ['Racing, rallies and speed tests', 'Unlicensed drivers'], TPFT: ['Accidental damage to own vehicle', 'Fire from electrical fault'], TP: tpEx } },
-  { code: 'INS-B', name: 'Insurer B', active: true, products: 'Motor, Personal Accident', pricingMethod: 'Macro', bindingMethod: 'Portal', pricingVersion: 'INS-B-v1', acceptReferrals: true, referralHours: 4, quoteApiUrl: '', compPoints: 0.2, fee: 750, excess: { COMP: 25000, TPFT: 20000, TP: 0 }, exclusions: { COMP: ['Driving under the influence', 'Wear, tear and mechanical breakdown'], TPFT: ['Accidental damage to own vehicle', 'Partial theft'], TP: tpEx } },
-  { code: 'INS-C', name: 'Insurer C', active: true, products: 'Motor, Fire, Travel', pricingMethod: 'Macro', bindingMethod: 'Portal', pricingVersion: 'INS-C-v1', acceptReferrals: true, referralHours: 4, quoteApiUrl: '', compPoints: -0.1, fee: 600, excess: { COMP: 40000, TPFT: 20000, TP: 0 }, exclusions: { COMP: ['Hybrid battery older than 8 years', 'Driving outside Sri Lanka'], TPFT: ['Accidental damage to own vehicle', 'Theft of accessories only'], TP: tpEx } },
+  { code: 'INS-A', name: 'Fairfirst Insurance', active: true, products: 'Motor, Travel, Fire', pricingMethod: 'Macro', bindingMethod: 'Portal', pricingVersion: 'INS-A-v1', acceptReferrals: true, referralHours: 4, quoteApiUrl: '', compPoints: 0, fee: 500, commissionPct: 10, coverage: COVERAGE['INS-A'], excess: { COMP: 30000, TPFT: 15000, TP: 0 }, exclusions: { COMP: ['Racing, rallies and speed tests', 'Unlicensed drivers'], TPFT: ['Accidental damage to own vehicle', 'Fire from electrical fault'], TP: tpEx } },
+  { code: 'INS-B', name: 'Orient Insurance', active: true, products: 'Motor, Personal Accident', pricingMethod: 'Macro', bindingMethod: 'Portal', pricingVersion: 'INS-B-v1', acceptReferrals: true, referralHours: 4, quoteApiUrl: '', compPoints: 0.2, fee: 750, commissionPct: 12.5, coverage: COVERAGE['INS-B'], excess: { COMP: 25000, TPFT: 20000, TP: 0 }, exclusions: { COMP: ['Driving under the influence', 'Wear, tear and mechanical breakdown'], TPFT: ['Accidental damage to own vehicle', 'Partial theft'], TP: tpEx } },
+  { code: 'INS-C', name: 'HNB General Insurance', active: true, products: 'Motor, Fire, Travel', pricingMethod: 'Macro', bindingMethod: 'Portal', pricingVersion: 'INS-C-v1', acceptReferrals: true, referralHours: 4, quoteApiUrl: '', compPoints: -0.1, fee: 600, commissionPct: 9, coverage: COVERAGE['INS-C'], excess: { COMP: 40000, TPFT: 20000, TP: 0 }, exclusions: { COMP: ['Hybrid battery older than 8 years', 'Driving outside Sri Lanka'], TPFT: ['Accidental damage to own vehicle', 'Theft of accessories only'], TP: [] } },
 ];
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -65,7 +79,8 @@ export function mockRate(q: QuoteInput, ins: MockInsurer, plan: PlanCode, quoteD
   const base = plan === 'COMP' ? r2((q.value * (comp + ins.compPoints)) / 100) : plan === 'TPFT' ? r2((q.value * tpft) / 100 + tp) : tp;
   const isTP = plan === 'TP';
   const loadings = {
-    commercialUse: q.usage === 'Business' ? r2(base * 0.15) : 0,
+    // Hiring and Rent rate as the workbook's Commercial usage.
+    commercialUse: q.usage !== 'Private' ? r2(base * 0.15) : 0,
     vehicleAge: isTP ? 0 : r2(base * (age <= 5 ? 0 : age <= 10 ? 0.05 : age <= 15 ? 0.1 : 0.2)),
     youngDriver: q.policyType === 'Individual' && q.driverAge < 25 ? r2(base * 0.1) : 0,
     claims: isTP ? 0 : r2(base * (q.claimsLast3Years <= 0 ? -0.1 : q.claimsLast3Years === 1 ? 0 : 0.15)),
@@ -99,18 +114,28 @@ export function mockRate(q: QuoteInput, ins: MockInsurer, plan: PlanCode, quoteD
   return {
     insurerCode: ins.code, insurerName: ins.name, plan, planName: PLAN_NAMES[plan], base, loadings, minimumTopUp, addOns, addOnTotal, addOnPrices, net,
     policyFee: ins.fee, vat, sscl, roadSafetyLevy, taxes, final: Math.round(net + ins.fee + taxes), sumInsured: plan === 'TP' ? null : q.value,
-    excess: ins.excess[plan], exclusions: ins.exclusions[plan], referral: { refer: reasons.length > 0, reasons }, validUntil: `${quoteDate}T23:59:59+05:30`,
+    coverage: ins.coverage[plan], exclusions: ins.exclusions[plan], referral: { refer: reasons.length > 0, reasons }, validUntil: `${quoteDate}T23:59:59+05:30`,
     pricingVersion: ins.pricingVersion, pricingMethod: 'Macro',
   };
 }
 
+/** Mean minutes from request to cover note, for requests that have one (null when none do). */
+export function turnaroundMinutes(rows: Pick<GatewayRequest, 'createdAt' | 'coverNote'>[]): number | null {
+  const spans = rows.filter((r) => r.coverNote).map((r) => (new Date(r.coverNote!.at).getTime() - new Date(r.createdAt).getTime()) / 60_000).filter((m) => m >= 0);
+  return spans.length ? Math.round((spans.reduce((s, m) => s + m, 0) / spans.length) * 10) / 10 : null;
+}
+/** "5 min" up to 90 minutes, then hours. */
+export const turnaroundLabel = (m: number | null) => (m === null ? '—' : m <= 90 ? `${Math.round(m)} min` : `${Math.round((m / 60) * 10) / 10} hours`);
+
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-interface MockUser { userCode: string; name: string; role: 'finance' | 'insurer' | 'asib'; partnerCode?: string; partnerName?: string; branch?: string; insurerCode?: string }
+interface MockUser { userCode: string; name: string; role: 'finance' | 'insurer' | 'asib'; partnerCode?: string; partnerName?: string; branch?: string; epfNo?: string; allBranches?: boolean; insurerCode?: string }
 const USERS: Record<string, MockUser> = {
-  'FU-01': { userCode: 'FU-01', name: 'Nadeesha Fernando', role: 'finance', partnerCode: 'FP-01', partnerName: 'Northgate Finance PLC', branch: 'Colombo 02' },
-  'FU-02': { userCode: 'FU-02', name: 'Kamal Wijeratne', role: 'finance', partnerCode: 'FP-01', partnerName: 'Northgate Finance PLC', branch: 'Kandy City' },
+  'FU-01': { userCode: 'FU-01', name: 'Nadeesha Fernando', role: 'finance', partnerCode: 'FP-01', partnerName: 'Bank of Ceylon', branch: 'Colombo 02', epfNo: 'BOC-10482' },
+  'FU-02': { userCode: 'FU-02', name: 'Kamal Wijeratne', role: 'finance', partnerCode: 'FP-01', partnerName: 'Bank of Ceylon', branch: 'Kandy City', epfNo: 'BOC-11307' },
+  // Bank of Ceylon management: every branch, dashboard and policies only.
+  'FU-03': { userCode: 'FU-03', name: 'Chaminda Rathnayake', role: 'finance', partnerCode: 'FP-01', partnerName: 'Bank of Ceylon', branch: 'Head office', epfNo: 'BOC-04415', allBranches: true },
   'IU-01': { userCode: 'IU-01', name: 'Dilani Wickramasinghe', role: 'insurer', insurerCode: 'INS-A' },
   'IU-02': { userCode: 'IU-02', name: 'Dilan Jayasuriya', role: 'insurer', insurerCode: 'INS-B' },
   'AU-01': { userCode: 'AU-01', name: 'Shehani Wickramasinghe', role: 'asib' },
@@ -149,7 +174,11 @@ export class MockIbgApi implements IbgApi {
   private visible(u: MockUser, r: { partnerCode: string; branch: string; insurerCode: string }) {
     if (u.role === 'asib') return true;
     if (u.role === 'insurer') return r.insurerCode === u.insurerCode;
-    return r.partnerCode === u.partnerCode && r.branch === u.branch;
+    return r.partnerCode === u.partnerCode && (u.allBranches === true || r.branch === u.branch);
+  }
+
+  private refuseManagement(u: MockUser) {
+    if (u.allBranches) throw new ApiError('NOT_AUTHORISED', 'Management users cannot create quotes. Ask a branch user to quote.');
   }
 
   private reqOwner = (r: GatewayRequest) => ({ partnerCode: r.partnerCode, branch: r.branch, insurerCode: r.quote.insurerCode });
@@ -184,7 +213,7 @@ export class MockIbgApi implements IbgApi {
 
   async price(token: string, input: QuoteInput) {
     try {
-      this.user(token);
+      this.refuseManagement(this.user(token));
       return this.wait(this.priceAll(input));
     } catch (e) {
       return this.fail(e as ApiError);
@@ -195,6 +224,7 @@ export class MockIbgApi implements IbgApi {
     try {
       const u = this.user(token);
       if (u.role !== 'finance') throw new ApiError('NOT_AUTHORISED', 'Partners only.');
+      this.refuseManagement(u);
       const priced = this.priceAll(input.quote);
       const quote = priced.quotes.find((q) => q.insurerCode === input.choice.insurerCode && q.plan === input.choice.plan);
       if (!quote) throw new ApiError('VALIDATION', 'That insurer and plan is not available for this vehicle.');
@@ -212,17 +242,17 @@ export class MockIbgApi implements IbgApi {
     const byCustomer = agreement === 'No';
     const digits = customer.mobile.replace(/\D/g, '').replace(/^94/, '').replace(/^0/, '');
     const req: GatewayRequest = {
-      requestNo: no, createdAt: iso, updatedAt: iso, createdBy: { userCode: u.userCode, name: u.name },
+      requestNo: no, createdAt: iso, updatedAt: iso, createdBy: { userCode: u.userCode, name: u.name, ...(u.epfNo ? { epfNo: u.epfNo } : {}) },
       partnerCode: u.partnerCode ?? '', partnerName: u.partnerName ?? '', branch: u.branch ?? '', product: 'Motor', policyType: q.policyType,
       prequal: q.prequal, driverAge: q.driverAge, claimsLast3Years: q.claimsLast3Years,
       vehicle: { category: q.category, make: q.make, model: q.model, year: q.year, value: q.value, usage: q.usage, ...ids },
-      customer, finance, quote, addOns: quote.addOns.map((a) => a.code), agreement,
+      customer, finance, quote: { ...quote, excess: this.insurers.find((i) => i.code === quote.insurerCode)?.excess[quote.plan] ?? 0 }, addOns: quote.addOns.map((a) => a.code), agreement,
       status: byCustomer ? 'Referred' : 'Awaiting consent',
       referral: byCustomer || quote.referral.refer
         ? { source: byCustomer ? 'customer' : 'rules', reasons: byCustomer ? ['Customer did not agree to the quotation'] : quote.referral.reasons, disagreement, referredAt: iso, dueBy: new Date(at.getTime() + 4 * 3600_000).toISOString() }
         : undefined,
       consent: { maskedMobile: `+94 ${digits.slice(0, 2)} ••• ${digits.slice(-4)}`, rounds: 0, attemptsLeft: 3 },
-      timeline: [{ key: 'created', label: 'Quote created', at: iso, by: u.name }, { key: 'selected', label: 'Plan selected', at: iso, detail: `${quote.insurerName} · ${quote.planName}` }],
+      timeline: [{ key: 'created', label: 'Quote created', at: iso, by: u.name, ...(u.epfNo ? { detail: `EPF ${u.epfNo}` } : {}) }, { key: 'selected', label: 'Plan selected', at: iso, detail: `${quote.insurerName} · ${quote.planName}` }],
       documents: [],
     };
     this.requests.unshift(req);
@@ -308,7 +338,7 @@ export class MockIbgApi implements IbgApi {
       const mine = this.requests.filter((r) => this.visible(u, this.reqOwner(r)));
       const refs = mine.filter((r) => r.status === 'Referred' && !r.referral?.decision);
       const binds = mine.filter((r) => r.status === 'Binding' && !r.binding);
-      const ups = mine.filter((r) => r.status === 'Binding' && r.binding?.decision === 'Approved' && !r.policyNo);
+      const ups = mine.filter((r) => r.status === 'Awaiting policy' && !r.policyNo);
       const pick = type === 'referrals' ? refs : type === 'bindings' ? binds : type === 'uploads' ? ups : [...refs, ...binds, ...ups];
       return this.wait(pick);
     } catch (e) {
@@ -340,10 +370,14 @@ export class MockIbgApi implements IbgApi {
       if (r.status !== 'Binding' || r.binding) throw new ApiError('ALREADY_SUBMITTED', 'This binding has already been decided.');
       const approve = input.decision === 'approve';
       r.binding = { decision: approve ? 'Approved' : 'Rejected', coverStart: input.coverStart, note: input.note, by: u.name, at: new Date().toISOString() };
-      if (!approve) r.status = 'Declined';
       r.timeline.push({ key: 'binding', label: approve ? `Bound by ${r.quote.insurerName}` : 'Binding declined', at: r.binding.at, by: u.name, detail: approve ? `Cover from ${input.coverStart}` : input.note });
       this.audit(u, approve ? 'Approved binding' : 'Declined binding', no, approve ? `Cover from ${input.coverStart}` : input.note ?? '');
-      return this.wait({ status: r.status });
+      if (!approve) {
+        r.status = 'Declined';
+        return this.wait({ status: r.status });
+      }
+      this.issueCoverNote(r, r.binding.at);
+      return this.wait({ status: r.status, coverNote: r.coverNote });
     } catch (e) {
       return this.fail(e as ApiError);
     }
@@ -353,7 +387,9 @@ export class MockIbgApi implements IbgApi {
     try {
       const u = this.user(token);
       const r = this.find(u, no);
-      if (r.status !== 'Binding' || r.binding?.decision !== 'Approved') throw new ApiError('NOT_READY', 'Approve binding before uploading the policy.');
+      if (r.status !== 'Awaiting policy') {
+        throw new ApiError('NOT_READY', r.status === 'Documents pending' ? 'ASIB is still collecting the cover-note documents. The policy can be uploaded once all three are received.' : 'Approve binding before uploading the policy.');
+      }
       const fields: Record<string, string> = {};
       if (!input.policyNo.trim()) fields.policyNo = 'Enter the policy number.';
       if (!input.startDate) fields.startDate = 'Enter the start date.';
@@ -382,7 +418,7 @@ export class MockIbgApi implements IbgApi {
     return {
       policyNo: r.policyNo!, requestNo: r.requestNo, insurerCode: r.quote.insurerCode, insurerName: r.quote.insurerName, partnerCode: r.partnerCode, partnerName: r.partnerName, branch: r.branch,
       customerName: r.customer.name, vehicle: `${r.vehicle.make} ${r.vehicle.model}`, registrationNo: r.vehicle.registrationNo, plan: r.quote.planName, planCode: r.quote.plan,
-      premium: r.referral?.revisedPremium ?? r.quote.final, sumInsured: r.quote.sumInsured, excess: r.quote.excess, addOns: r.quote.addOns.map((a) => a.name),
+      premium: r.referral?.revisedPremium ?? r.quote.final, sumInsured: r.quote.sumInsured, excess: r.quote.excess ?? 0, addOns: r.quote.addOns.map((a) => a.name),
       startDate, endDate, paymentStatus: 'Payment pending', paymentDue: due.toISOString().slice(0, 10), documents: r.documents.filter((d) => d.kind !== 'other'), issuedAt: at, issuedBy: by,
     };
   }
@@ -419,7 +455,13 @@ export class MockIbgApi implements IbgApi {
       const all = this.requests;
       const count = (s: RequestStatus) => all.filter((r) => r.status === s).length;
       const open = all.filter((r) => !['Policy issued', 'Declined', 'Expired'].includes(r.status));
+      const finance = Object.values(USERS).filter((x) => x.role === 'finance');
+      const branches = new Set(finance.map((x) => `${x.partnerCode} ${x.branch}`)).size;
+      const partners = new Set(finance.map((x) => x.partnerCode)).size;
+      const minutes = turnaroundMinutes(all);
       return this.wait({
+        branches: { count: branches, note: `Across ${partners} partner${partners === 1 ? '' : 's'}` },
+        averageTurnaround: { minutes, label: turnaroundLabel(minutes), note: `Request to cover note · ${all.filter((r) => r.coverNote).length} cover notes` },
         openSubmissions: open.length,
         olderThan24h: open.filter((r) => Date.now() - new Date(r.createdAt).getTime() > 86_400_000).length,
         quotesToday: all.filter((r) => r.createdAt.slice(0, 10) === new Date().toISOString().slice(0, 10)).length,
@@ -429,6 +471,8 @@ export class MockIbgApi implements IbgApi {
           referred: { count: count('Referred'), note: `${count('Referred')} with insurer underwriters` },
           awaitingConsent: { count: count('Awaiting consent'), note: '0 over 24 hours' },
           binding: { count: count('Binding'), note: 'Waiting for insurers' },
+          documentsPending: { count: count('Documents pending'), note: 'ASIB collecting documents' },
+          awaitingPolicy: { count: count('Awaiting policy'), note: 'Waiting for insurers to issue' },
         },
         attention: open.slice(0, 5),
       });
@@ -441,6 +485,109 @@ export class MockIbgApi implements IbgApi {
     try {
       this.asib(token);
       return this.wait(this.requests.map((r) => ({ ...r, pathway: this.insurers.find((i) => i.code === r.quote.insurerCode)?.pricingMethod ?? 'Macro' })));
+    } catch (e) {
+      return this.fail(e as ApiError);
+    }
+  }
+
+  private issueCoverNote(r: GatewayRequest, at: string) {
+    r.coverNote = { no: `CN-${r.requestNo}`, url: '#cover-note', at } satisfies CoverNote;
+    r.documentsStatus = { photos: 'Pending', valuation: 'Pending', proposal: 'Pending' };
+    r.status = 'Documents pending';
+    r.updatedAt = at;
+    r.timeline.push({ key: 'cover-note', label: 'Cover note issued', at, by: 'System', detail: `${r.coverNote.no} · valid 30 days` });
+  }
+
+  private setDocuments(r: GatewayRequest, by: string, patch: Partial<Record<DocumentKey, boolean>>, at = new Date().toISOString()) {
+    const docs: DocumentsStatus = { ...(r.documentsStatus ?? { photos: 'Pending', valuation: 'Pending', proposal: 'Pending' }), updatedBy: by, updatedAt: at };
+    const changes: string[] = [];
+    for (const [key, label] of DOCUMENT_ROWS) {
+      if (patch[key] === undefined) continue;
+      const next = patch[key] ? 'Received' : 'Pending';
+      if (docs[key] === next) continue;
+      docs[key] = next;
+      changes.push(`${label} ${next === 'Received' ? 'received' : 'marked pending'}`);
+      r.timeline.push({ key: `doc-${key}`, label: next === 'Received' ? `${label} received` : `${label} marked pending`, at, by });
+    }
+    r.documentsStatus = docs;
+    r.updatedAt = at;
+    if (DOCUMENT_ROWS.every(([k]) => docs[k] === 'Received')) {
+      r.status = 'Awaiting policy';
+      r.timeline.push({ key: 'docs-complete', label: 'Documents complete', at, by, detail: `Waiting for ${r.quote.insurerName} to issue the policy` });
+    }
+    return changes;
+  }
+
+  async updateDocuments(token: string, no: string, patch: Partial<Record<DocumentKey, boolean>>) {
+    try {
+      const u = this.asib(token);
+      const r = this.find(u, no);
+      if (r.status !== 'Documents pending') throw new ApiError('NOT_READY', 'Documents can be updated only while the request is Documents pending.');
+      const changes = this.setDocuments(r, u.name, patch);
+      this.audit(u, 'Updated documents', no, changes.join('; ') || 'No change');
+      return this.wait({ status: r.status, documentsStatus: r.documentsStatus! });
+    } catch (e) {
+      return this.fail(e as ApiError);
+    }
+  }
+
+  async partnerDashboard(token: string, period: DashboardPeriod) {
+    try {
+      const u = this.user(token);
+      if (u.role !== 'finance') throw new ApiError('NOT_AUTHORISED', 'Partners only.');
+      const requests = this.requests.filter((r) => this.visible(u, this.reqOwner(r)));
+      const policies = this.policies.filter((p) => this.visible(u, p));
+      const pct = new Map(this.insurers.map((i) => [i.code, i.commissionPct]));
+      const commission = (p: Policy) => r2((p.premium * (pct.get(p.insurerCode) ?? 0)) / 100);
+      const today = new Date();
+      const y = today.getFullYear();
+      const start = period === 'year' ? new Date(y, 0, 1) : period === 'month' ? new Date(y, today.getMonth(), 1) : new Date(y, Math.floor(today.getMonth() / 3) * 3, 1);
+      const inPeriod = (iso?: string) => Boolean(iso) && new Date(iso!).getTime() >= start.getTime();
+      const issued = policies.filter((p) => inPeriod(p.issuedAt));
+      const pending = requests.filter((r) => PENDING_STATUSES.includes(r.status));
+      const covered = requests.filter((r) => inPeriod(r.coverNote?.at));
+      const minutes = turnaroundMinutes(covered);
+      const premiumEarned = r2(issued.reduce((s, p) => s + p.premium, 0));
+      const monthly = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, issued: 0, premium: 0, commission: 0 }));
+      policies.filter((p) => new Date(p.issuedAt).getFullYear() === y).forEach((p) => {
+        const m = monthly[new Date(p.issuedAt).getMonth()];
+        m.issued += 1;
+        m.premium = r2(m.premium + p.premium);
+        m.commission = r2(m.commission + commission(p));
+      });
+      const names = [...new Set([...requests.map((r) => r.branch), ...policies.map((p) => p.branch)])].filter(Boolean).sort();
+      const iso = (d: Date) => d.toISOString().slice(0, 10);
+      const due = (p: Policy) => p.paymentStatus === 'Paid' ? 'Paid' as const : p.paymentStatus === 'Overdue' || p.paymentDue < iso(today) ? 'Overdue' as const : 'Payment pending' as const;
+      return this.wait({
+        period, from: iso(start), to: iso(today),
+        scope: { partnerCode: u.partnerCode ?? '', branch: u.branch ?? '', allBranches: u.allBranches === true },
+        kpis: {
+          policiesCompleted: issued.length,
+          policiesPending: pending.length,
+          commissionEarned: r2(issued.reduce((s, p) => s + commission(p), 0)),
+          premiumEarned,
+          averageTurnaround: { minutes, label: turnaroundLabel(minutes), count: covered.length },
+        },
+        monthly,
+        branches: names.map((branch) => {
+          const mine = issued.filter((p) => p.branch === branch);
+          return { branch, requests: requests.filter((r) => r.branch === branch && inPeriod(r.createdAt)).length, pending: pending.filter((r) => r.branch === branch).length, issued: mine.length, premium: r2(mine.reduce((s, p) => s + p.premium, 0)), commission: r2(mine.reduce((s, p) => s + commission(p), 0)) };
+        }),
+        insurers: this.insurers.map((ins) => {
+          const mine = issued.filter((p) => p.insurerCode === ins.code);
+          const premium = r2(mine.reduce((s, p) => s + p.premium, 0));
+          return { insurerCode: ins.code, insurerName: ins.name, issued: mine.length, premium, commission: r2(mine.reduce((s, p) => s + commission(p), 0)), sharePct: premiumEarned ? Math.round((premium / premiumEarned) * 1000) / 10 : 0 };
+        }).sort((a, b) => b.premium - a.premium),
+        collection: (['Paid', 'Payment pending', 'Overdue'] as const).map((status) => {
+          const mine = issued.filter((p) => due(p) === status);
+          return { status, count: mine.length, premium: r2(mine.reduce((s, p) => s + p.premium, 0)) };
+        }),
+        renewals: policies
+          .map((p) => ({ p, daysLeft: Math.ceil((new Date(`${p.endDate}T00:00:00Z`).getTime() - Date.now()) / 86_400_000) }))
+          .filter(({ daysLeft }) => daysLeft >= 0 && daysLeft <= 60)
+          .sort((a, b) => a.daysLeft - b.daysLeft)
+          .map(({ p, daysLeft }) => ({ policyNo: p.policyNo, customerName: p.customerName, vehicle: p.vehicle, insurerName: p.insurerName, branch: p.branch, endDate: p.endDate, premium: p.premium, daysLeft })),
+      });
     } catch (e) {
       return this.fail(e as ApiError);
     }
@@ -462,7 +609,7 @@ export class MockIbgApi implements IbgApi {
       if (!ins) throw new ApiError('LINK_INVALID', 'Insurer not found.');
       Object.assign(ins, patch);
       this.audit(u, 'Updated insurer settings', ins.name, `Pricing ${ins.pricingMethod} · binding ${ins.bindingMethod}`);
-      const { compPoints: _c, fee: _f, excess: _e, exclusions: _x, ...settings } = ins;
+      const { compPoints: _c, fee: _f, commissionPct: _p, excess: _e, coverage: _v, exclusions: _x, ...settings } = ins;
       return this.wait(settings);
     } catch (e) {
       return this.fail(e as ApiError);
@@ -527,39 +674,59 @@ export class MockIbgApi implements IbgApi {
     }
   }
 
-  /** Demo records so every workspace has something to show in mock mode. */
+  /**
+   * Demo records so every workspace has something to show in mock mode, through the round 2 flow:
+   * consent, binding (cover note), ASIB documents, then the policy.
+   */
   private seed() {
     const partner = USERS['FU-01'];
     const kandy = USERS['FU-02'];
     const hours = (h: number) => new Date(Date.now() - h * 3600_000);
+    const day = (h: number) => hours(h).toISOString().slice(0, 10);
     const base: QuoteInput = { policyType: 'Individual', category: 'Motor car', make: 'Toyota', model: 'Aqua', year: 2019, value: 8_500_000, driverAge: 34, usage: 'Private', claimsLast3Years: 0, addOns: ['SRCC', 'TERR'], prequal: [true, true, true, true, true] };
-    const rows: [MockUser, Partial<QuoteInput>, string, string, string, string, PlanCode, number, RequestStatus][] = [
-      [partner, { make: 'Toyota', model: 'Premio', year: 2020, value: 9_200_000 }, 'Fathima Rizwan', '199578001234', '0712209845', 'INS-A', 'COMP', 72, 'Policy issued'],
-      [partner, { make: 'Nissan', model: 'Leaf', year: 2017, value: 4_800_000 }, 'Ishara Gunawardena', '887654321V', '0773312456', 'INS-A', 'COMP', 20, 'Binding'],
-      [partner, { make: 'Honda', model: 'Grace', year: 2019, value: 6_200_000, addOns: ['SRCC', 'FLOOD', 'WIND'] }, 'Nuwan Jayawardena', '199034500987', '0714410221', 'INS-A', 'COMP', 26, 'Binding'],
+    type Docs = Partial<Record<DocumentKey, boolean>>;
+    const rows: [MockUser, Partial<QuoteInput>, string, string, string, string, PlanCode, number, RequestStatus, Docs?, string?][] = [
+      [kandy, { make: 'Honda', model: 'Vezel', year: 2018, value: 7_400_000, usage: 'Hiring' }, 'Ruwan Senanayake', '198845612309', '0779001122', 'INS-B', 'COMP', 8_000, 'Policy issued', undefined, 'B/MTR/26/002210'],
+      [partner, { make: 'Toyota', model: 'Premio', year: 2020, value: 9_200_000 }, 'Fathima Rizwan', '199578001234', '0712209845', 'INS-A', 'COMP', 72, 'Policy issued', undefined, 'A/MV/26/004498'],
+      [partner, { make: 'Mitsubishi', model: 'Montero', year: 2021, value: 21_500_000, category: 'SUV / Jeep' }, 'Dinesh Kumara', '198512304567', '0718800442', 'INS-A', 'COMP', 30, 'Awaiting policy', { photos: true, valuation: true, proposal: true }],
+      [partner, { make: 'Nissan', model: 'Leaf', year: 2017, value: 4_800_000 }, 'Ishara Gunawardena', '887654321V', '0773312456', 'INS-A', 'COMP', 20, 'Documents pending', { photos: true }],
+      [kandy, { make: 'Suzuki', model: 'Alto', year: 2019, value: 3_100_000, usage: 'Rent', addOns: [] }, 'Tharindu Bandara', '199733400871', '0761234098', 'INS-C', 'TPFT', 10, 'Documents pending', { photos: true, valuation: true }],
+      [partner, { make: 'Honda', model: 'Grace', year: 2019, value: 6_200_000, addOns: ['SRCC', 'FLOOD', 'TOW'], usage: 'Hiring' }, 'Nuwan Jayawardena', '199034500987', '0714410221', 'INS-A', 'COMP', 26, 'Binding'],
       [partner, { make: 'Suzuki', model: 'Wagon R', year: 2018, value: 4_200_000, driverAge: 23, addOns: [] }, 'Malini Rajapaksa', '200354812690', '0765550123', 'INS-A', 'COMP', 1, 'Referred'],
       [partner, { make: 'Toyota', model: 'Aqua', year: 2019, value: 8_500_000 }, 'Kasun Perera', '199012345678', '0774567123', 'INS-B', 'COMP', 0.5, 'Awaiting consent'],
       [kandy, { make: 'Toyota', model: 'Axio', year: 2016, value: 5_100_000, addOns: [] }, 'Sanduni Peiris', '199265401234', '0712345111', 'INS-C', 'TPFT', 30, 'Awaiting consent'],
     ];
-    for (const [u, over, name, nic, mobile, ins, plan, ago, status] of rows) {
+    for (const [u, over, name, nic, mobile, ins, plan, ago, status, docs, policyNo] of rows) {
       const q = { ...base, ...over } as QuoteInput;
       const insurer = this.insurers.find((i) => i.code === ins)!;
       const quote = mockRate(q, insurer, plan, today());
-      this.create(u, q, { name, nic, mobile, address: 'Colombo', email: '' }, { registrationNo: `CA${String(ago).replace('.', '')}-4521`, chassisNo: 'NHP10-6789012', engineNo: '1NZ-X123456' }, { reference: 'LF/C02/2026/00418' }, quote, 'Yes', undefined, hours(ago));
+      this.create(u, q, { name, nic, mobile, address: 'Colombo', email: '' }, { registrationNo: `CA${String(ago).replace('.', '').slice(-4)}-4521`, chassisNo: 'NHP10-6789012', engineNo: '1NZ-X123456' }, { reference: 'LF/C02/2026/00418' }, quote, 'Yes', undefined, hours(ago));
       const r = this.requests[0];
       r.status = status;
-      if (status !== 'Awaiting consent' && status !== 'Referred') {
-        r.consent = { ...r.consent, rounds: 1, result: 'Verified', verifiedAt: hours(ago - 0.2).toISOString(), sentAt: hours(ago - 0.1).toISOString() };
-        r.timeline.push({ key: 'consent-verified', label: 'Customer consent verified', at: r.consent.verifiedAt!, by: u.name });
-      }
-      if (name === 'Ishara Gunawardena' || status === 'Policy issued') {
-        r.binding = { decision: 'Approved', coverStart: today(), by: 'Dilani Wickramasinghe', at: hours(ago - 1).toISOString() };
-        r.timeline.push({ key: 'binding', label: 'Bound by Insurer A', at: r.binding.at, by: 'Dilani Wickramasinghe' });
-      }
-      if (status === 'Policy issued') {
-        r.policyNo = 'A/MV/26/004498';
-        r.documents.push({ kind: 'policy', name: 'Policy_schedule_A-MV-26-004498.pdf', size: 1_200_000, url: '#', uploadedAt: hours(ago - 2).toISOString(), uploadedBy: 'Insurer A' });
-        this.policies.unshift(this.policyOf(r, today(), `${Number(today().slice(0, 4)) + 1}${today().slice(4)}`, hours(ago - 2).toISOString(), 'Dilani Wickramasinghe'));
+      if (status === 'Awaiting consent' || status === 'Referred') continue;
+      r.consent = { ...r.consent, rounds: 1, result: 'Verified', verifiedAt: hours(ago - 0.1).toISOString(), sentAt: hours(ago - 0.05).toISOString() };
+      r.timeline.push({ key: 'consent-verified', label: 'Customer consent verified', at: r.consent.verifiedAt!, by: u.name });
+      if (status === 'Binding') continue;
+      // Bound a few minutes after consent: the cover note is issued at once.
+      const boundAt = hours(ago - 0.15).toISOString();
+      r.binding = { decision: 'Approved', coverStart: day(ago - 0.15), by: ins === 'INS-A' ? 'Dilani Wickramasinghe' : ins === 'INS-B' ? 'Dilan Jayasuriya' : insurer.name, at: boundAt };
+      r.timeline.push({ key: 'binding', label: `Bound by ${insurer.name}`, at: boundAt, by: r.binding.by, detail: `Cover from ${r.binding.coverStart}` });
+      this.issueCoverNote(r, boundAt);
+      const received = docs ?? { photos: true, valuation: true, proposal: true };
+      this.setDocuments(r, 'Shehani Wickramasinghe', received, hours(ago - 1).toISOString());
+      if (status === 'Policy issued' && policyNo) {
+        const at = hours(ago - 2).toISOString();
+        r.policyNo = policyNo;
+        r.status = 'Policy issued';
+        r.documents.push({ kind: 'policy', name: `Policy_schedule_${policyNo.replace(/\//g, '-')}.pdf`, size: 1_200_000, url: '#', uploadedAt: at, uploadedBy: insurer.name });
+        r.timeline.push({ key: 'issued', label: 'Policy issued', at, by: r.binding.by, detail: `Policy ${policyNo}` });
+        const start = r.binding.coverStart;
+        const end = new Date(`${start}T00:00:00Z`);
+        end.setUTCFullYear(end.getUTCFullYear() + 1);
+        end.setUTCDate(end.getUTCDate() - 1);
+        const policy = this.policyOf(r, start, end.toISOString().slice(0, 10), at, r.binding.by);
+        if (ago > 1000) policy.paymentStatus = 'Paid';
+        this.policies.unshift(policy);
       }
     }
     this.auditLog = this.auditLog.slice(0, 6);

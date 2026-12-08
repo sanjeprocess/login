@@ -14,17 +14,26 @@ import { QuoteWizard } from './gateway/QuoteWizard';
 import { PartnerHome, PartnerPolicies, PartnerRequests } from './gateway/screens/partner';
 import { PolicyDetail, RequestDetail } from './gateway/screens/shared';
 import { InsurerBindingApprove, InsurerBindings, InsurerHome, InsurerPolicies, InsurerReferral, InsurerReferrals, InsurerUpload, InsurerUploads } from './gateway/screens/insurer';
-import { AsibAudit, AsibOverview, AsibPartners, AsibPricing, AsibQueue } from './gateway/screens/asib';
+import { AsibAudit, AsibOverview, AsibPartners, AsibPricing, AsibQueue, AsibRequestDetail } from './gateway/screens/asib';
 import { STATIC_SCREENS, StaticScreen } from './gateway/screens/static';
-import type { Role } from './gateway/Workspace';
+import { PartnerDashboardScreen } from './gateway/screens/dashboard';
+import { isManagement, type Role } from './gateway/Workspace';
 
 /** "/": the signed-in user's workspace home, or /login. */
 function Home() {
   const { session } = useAppSession();
-  return <Navigate to={session ? defaultLanding(session.user.role) : `/login?next=${encodeURIComponent('/')}`} replace />;
+  return <Navigate to={session ? defaultLanding(session.user.role, session.user.access) : `/login?next=${encodeURIComponent('/')}`} replace />;
 }
 
 const as = (role: Role, el: JSX.Element) => <RequireRole role={role}>{el}</RequireRole>;
+
+/** Branch screens (home, quoting, requests): partner management ("All branches") goes to the dashboard. */
+function BranchOnly({ children }: { children: JSX.Element }) {
+  const { session } = useAppSession();
+  if (session && isManagement(session.user)) return <Navigate to="/p/dashboard" replace />;
+  return children;
+}
+const branch = (el: JSX.Element) => as('finance', <BranchOnly>{el}</BranchOnly>);
 
 /**
  * Routes.
@@ -43,13 +52,13 @@ export function App() {
       <Route path="/" element={<Home />} />
 
       {/* Partner (finance user) */}
-      <Route path="/p/home" element={as('finance', <PartnerHome />)} />
-      <Route path="/quote" element={as('finance', <QuoteWizard />)} />
-      <Route path="/p/requests" element={as('finance', <PartnerRequests />)} />
+      <Route path="/p/home" element={branch(<PartnerHome />)} />
+      <Route path="/quote" element={branch(<QuoteWizard />)} />
+      <Route path="/p/requests" element={branch(<PartnerRequests />)} />
       <Route path="/p/requests/:no" element={as('finance', <RequestDetail role="finance" />)} />
       <Route path="/p/policies" element={as('finance', <PartnerPolicies />)} />
       <Route path="/p/policies/:no" element={as('finance', <PolicyDetail role="finance" />)} />
-      <Route path="/p/dashboard" element={as('finance', <StaticScreen id="p-dashboard" />)} />
+      <Route path="/p/dashboard" element={as('finance', <PartnerDashboardScreen />)} />
 
       {/* Insurer */}
       <Route path="/i/home" element={as('insurer', <InsurerHome />)} />
@@ -66,7 +75,7 @@ export function App() {
       {/* ASIB */}
       <Route path="/a/overview" element={as('asib', <AsibOverview />)} />
       <Route path="/a/queue" element={as('asib', <AsibQueue />)} />
-      <Route path="/a/requests/:no" element={as('asib', <RequestDetail role="asib" />)} />
+      <Route path="/a/requests/:no" element={as('asib', <AsibRequestDetail />)} />
       <Route path="/a/policies/:no" element={as('asib', <PolicyDetail role="asib" />)} />
       <Route path="/a/partners" element={as('asib', <AsibPartners />)} />
       <Route path="/a/pricing" element={as('asib', <AsibPricing />)} />

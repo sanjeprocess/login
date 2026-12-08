@@ -3,10 +3,10 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ApiError } from '../../api/types';
 import { useLoad } from '../../lib/useLoad';
 import { useIbg } from '../api';
-import { Banner, Blocks, btns, Cc, custom, docs, kpi, kv, tl, type Block, type KvItem } from '../blocks';
+import { Banner, Blocks, btns, Cc, ChecklistView, custom, docs, Icon, kpi, kv, tl, type Block, type KvItem } from '../blocks';
 import { dateLong, dateTime, extOf, fileSize, lkr, timeOf, whole } from '../format';
 import { I } from '../theme';
-import type { GatewayRequest, IbgApi, Policy } from '../types';
+import { DOCUMENT_ROWS, type GatewayRequest, type IbgApi, type Policy } from '../types';
 import { LoadState, useWorkspaceSession, Workspace, type Role } from '../Workspace';
 
 /** Load gateway data for the signed-in role. */
@@ -20,6 +20,16 @@ export const premiumOf = (r: GatewayRequest) => r.referral?.revisedPremium ?? r.
 export const vehicleOf = (r: GatewayRequest) => `${r.vehicle.make} ${r.vehicle.model} ${r.vehicle.year}`;
 export const partnerOf = (r: { partnerName: string; branch: string }) => [r.partnerName, r.branch].filter(Boolean).join(' · ');
 export const addOnNames = (r: GatewayRequest) => (r.quote.addOns.length ? r.quote.addOns.map((a) => a.name).join(', ') : 'None');
+/** "Nadeesha Fernando · EPF BOC-10482" */
+export const createdByLine = (r: GatewayRequest) => [r.createdBy.name, r.createdBy.epfNo ? `EPF ${r.createdBy.epfNo}` : ''].filter(Boolean).join(' · ');
+
+/** Cover note valid until: 30 days from cover start, inclusive. */
+export function coverNoteValidUntil(r: GatewayRequest): string | undefined {
+  if (!r.binding?.coverStart) return undefined;
+  const d = new Date(`${r.binding.coverStart}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 29);
+  return d.toISOString().slice(0, 10);
+}
 
 /** Design timeline: done events, the current step (now) and the steps still to come (next). */
 export function requestTimeline(r: GatewayRequest): [string, string, 'done' | 'now' | 'next'][] {
@@ -34,9 +44,12 @@ export function requestTimeline(r: GatewayRequest): [string, string, 'done' | 'n
   } else if (r.status === 'Referred') {
     done.push([`With ${ins}'s underwriter`, `Respond by ${dateTime(r.referral?.dueBy)}`, 'now']);
     done.push(['Binding', `${ins} approves and binds`, 'next'], ['Policy issued', 'Policy PDF, card and QR uploaded', 'next']);
-  } else if (r.status === 'Binding' && !r.binding) {
-    done.push(['Binding', `${ins} approves and binds`, 'now'], ['Policy issued', 'Policy PDF, card and QR uploaded', 'next']);
   } else if (r.status === 'Binding') {
+    done.push(['Binding', `${ins} approves and binds; the gateway issues a cover note`, 'now'], ['Documents', 'Vehicle photos, valuation report and signed proposal', 'next'], ['Policy issued', 'Policy PDF, card and QR uploaded', 'next']);
+  } else if (r.status === 'Documents pending') {
+    const left = DOCUMENT_ROWS.filter(([k]) => r.documentsStatus?.[k] !== 'Received').map(([, l]) => l.toLowerCase());
+    done.push(['Documents', `ASIB is collecting: ${left.join(', ') || 'nothing'}`, 'now'], ['Policy issued', `${ins} uploads the policy, card and QR`, 'next']);
+  } else if (r.status === 'Awaiting policy') {
     done.push(['Policy upload', `${ins} uploads the policy, card and QR`, 'now']);
   }
   return done;
@@ -64,11 +77,39 @@ export function quoteKv(r: GatewayRequest, title: string, extra: KvItem[] = []):
   return kv(title, items, { kvMin: '140px' });
 }
 
+/** Cover note download (a signed backend link) with its validity. */
+export function coverNoteBlock(r: GatewayRequest, span = 5): Block | null {
+  if (!r.coverNote) return null;
+  const until = coverNoteValidUntil(r);
+  return custom(
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <a className="ibg-cover-link" href={r.coverNote.url} target="_blank" rel="noopener noreferrer">
+        <Icon d={I.pdf} size={18} sw={2} />Download cover note {r.coverNote.no}
+      </a>
+      <span className="ibg-hint" style={{ fontSize: 14 }}>Issued {dateTime(r.coverNote.at)}{until ? ` · valid until ${dateLong(until)}` : ''}. Subject to the documents below.</span>
+    </div>,
+    { title: 'Cover note', span },
+  );
+}
+
+/** Read-only document checklist (partner and insurer). */
+export function documentChecklist(r: GatewayRequest, span = 7): Block | null {
+  if (!r.documentsStatus) return null;
+  const d = r.documentsStatus;
+  return custom(
+    <>
+      <ChecklistView items={DOCUMENT_ROWS.map(([k, label]) => [label, d[k] === 'Received' ? 'Received by ASIB' : 'ASIB is collecting this from the customer', d[k] === 'Received', d[k]])} />
+      {d.updatedBy && <p className="ibg-docs-meta" style={{ margin: '8px 0 0' }}>Last updated by {d.updatedBy}{d.updatedAt ? ` · ${dateTime(d.updatedAt)}` : ''}</p>}
+    </>,
+    { title: 'Documents for the cover note', sub: 'Collected from the customer by WhatsApp or email', span },
+  );
+}
+
 function docsBlock(r: GatewayRequest): Block {
   if (!r.documents.length) {
-    return custom(<p className="ibg-hint" style={{ margin: 0, fontSize: 14 }}>No documents yet. The insurer uploads the policy schedule, insurance card and QR code once cover is bound.</p>, { title: 'Documents', span: 7 });
+    return custom(<p className="ibg-hint" style={{ margin: 0, fontSize: 14 }}>No documents yet. The insurer uploads the policy schedule, insurance card and QR code once cover is bound.</p>, { title: 'Policy documents', span: 7 });
   }
-  return docs('Documents', r.documents.map((d) => [extOf(d.name), d.name, `${fileSize(d.size)} · ${dateLong(d.uploadedAt)} · uploaded by ${d.uploadedBy}`, 'View', () => window.open(d.url, '_blank', 'noopener')]));
+  return docs('Policy documents', r.documents.map((d) => [extOf(d.name), d.name, `${fileSize(d.size)} · ${dateLong(d.uploadedAt)} · uploaded by ${d.uploadedBy}`, 'View', () => window.open(d.url, '_blank', 'noopener')]));
 }
 
 /** Partner: send / resend the customer consent code and verify it (after an underwriter approval, or a lost code). */
@@ -151,7 +192,7 @@ export function ConsentPanel({ r, onDone }: { r: GatewayRequest; onDone: () => v
 }
 
 /** Request detail: d-request-partner, d-request-insurer (own quote only) and d-request-asib. */
-export function RequestDetail({ role }: { role: Role }) {
+export function RequestDetail({ role, extra }: { role: Role; extra?: (r: GatewayRequest, reload: () => void) => Block[] }) {
   const { no = '' } = useParams();
   const navigate = useNavigate();
   const { data: r, error, loading, reload } = useGatewayData(role, (api, t) => api.getRequest(t, no), [no]);
@@ -163,20 +204,23 @@ export function RequestDetail({ role }: { role: Role }) {
   let blocks: Block[] = [];
   let btn: { l: string; icon?: string; to?: string; disabled?: boolean } | undefined;
   if (r) {
+    const created: KvItem = ['Created by', createdByLine(r)];
+    const coverBlocks = [coverNoteBlock(r), role === 'asib' ? null : documentChecklist(r)].filter((b): b is Block => b !== null);
     if (role === 'finance') {
-      blocks = [customerKv(r), vehicleKv(r), quoteKv(r, 'Chosen quote'), tl('Status', requestTimeline(r)), docsBlock(r)];
+      blocks = [customerKv(r), vehicleKv(r), quoteKv(r, 'Chosen quote', [created]), ...coverBlocks, tl('Status', requestTimeline(r)), docsBlock(r)];
       if (r.referral?.decision) {
         blocks.splice(0, 0, { kind: 'banner', tone: r.referral.decision === 'Declined' ? 'error' : 'ok', title: `Underwriter: ${r.referral.decision}`, text: `${r.referral.reason ?? ''}${r.referral.revisedPremium ? ` New annual premium ${lkr(r.referral.revisedPremium)}.` : ''}`, span: 12 });
       }
       if (r.status === 'Awaiting consent') blocks.push(custom(<ConsentPanel r={r} onDone={() => void reload()} />, { title: 'Customer consent', sub: 'Needed before the insurer can bind cover', span: 12 }));
       blocks.push(btns([['Print quotation', () => window.print?.()], ['View my requests', '/p/requests']]));
     } else if (role === 'insurer') {
-      blocks = [customerKv(r), vehicleKv(r), quoteKv(r, 'Your quote'), tl('Status', requestTimeline(r)), docsBlock(r)];
+      blocks = [customerKv(r), vehicleKv(r), quoteKv(r, 'Your quote', [created]), ...coverBlocks, tl('Status', requestTimeline(r)), docsBlock(r)];
+      if (r.status === 'Documents pending') blocks.splice(0, 0, { kind: 'banner', tone: 'info', title: 'Waiting for documents', text: 'ASIB is collecting the vehicle photos, valuation report and signed proposal. You can upload the policy once all three are received.', span: 12 });
       if (r.status === 'Binding' && !r.binding) btn = { l: 'Approve binding', icon: I.check, to: `/i/bindings/${encodeURIComponent(r.requestNo)}` };
       else if (r.status === 'Referred' && !r.referral?.decision) btn = { l: 'Review referral', icon: I.inbox, to: `/i/referrals/${encodeURIComponent(r.requestNo)}` };
-      else if (r.status === 'Binding' && r.binding?.decision === 'Approved' && !r.policyNo) btn = { l: 'Upload policy', icon: I.upload, to: `/i/uploads/${encodeURIComponent(r.requestNo)}` };
+      else if (r.status === 'Awaiting policy' && !r.policyNo) btn = { l: 'Upload policy', icon: I.upload, to: `/i/uploads/${encodeURIComponent(r.requestNo)}` };
     } else {
-      blocks = [customerKv(r), vehicleKv(r), quoteKv(r, 'Chosen quote'), tl('Status', requestTimeline(r)), docsBlock(r), btns([['Add internal note', null, undefined, true], ['Reassign', null, undefined, true], ['Escalate to manager', null, undefined, true]])];
+      blocks = [customerKv(r), vehicleKv(r), quoteKv(r, 'Chosen quote', [created]), ...(extra?.(r, () => void reload()) ?? []), ...coverBlocks, tl('Status', requestTimeline(r)), docsBlock(r), btns([['Add internal note', null, undefined, true], ['Reassign', null, undefined, true], ['Escalate to manager', null, undefined, true]])];
       if (r.policyNo) btn = { l: 'Open policy', icon: I.shield, to: `/a/policies/${encodeURIComponent(r.policyNo)}` };
     }
     if (role === 'finance' && r.policyNo) btn = { l: 'Open policy', icon: I.shield, to: `/p/policies/${encodeURIComponent(r.policyNo)}` };

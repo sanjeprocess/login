@@ -1,24 +1,25 @@
 import { useState } from 'react';
 import { ApiError } from '../../api/types';
 import { useIbg } from '../api';
-import { Banner, Blocks, B, ButtonsView, Card, Cc, Chip, chart, KvView, ListView, MONTHS, R, S, SegField, SelectField, Table, TextField, ToggleField, Toolbar, UploadField, kpi, type Cell } from '../blocks';
-import { dateLong, fileSize, initials, openFor, timeOf, updated } from '../format';
+import { Banner, Blocks, B, ButtonsView, Card, Cc, Chip, chart, custom, KvView, ListView, MONTHS, R, S, SegField, SelectField, Table, TextField, ToggleField, Toolbar, UploadField, kpi, type Cell } from '../blocks';
+import { dateLong, dateTime, fileSize, initials, openFor, timeOf, updated } from '../format';
 import { I } from '../theme';
-import type { GatewayRequest, InsurerSettings, PricingVersion } from '../types';
+import { CLOSED_STATUSES, DOCUMENT_ROWS, type DocumentKey, type GatewayRequest, type InsurerSettings, type PricingVersion } from '../types';
 import { LoadState, useWorkspaceSession, Workspace } from '../Workspace';
-import { partnerOf, useGatewayData } from './shared';
+import { partnerOf, RequestDetail, useGatewayData } from './shared';
 
 const enc = encodeURIComponent;
 const DAY = 86_400_000;
 
 function owner(r: GatewayRequest) {
-  if (r.status === 'Referred' || r.status === 'Binding') return r.quote.insurerName;
+  if (r.status === 'Documents pending') return 'ASIB';
+  if (r.status === 'Referred' || r.status === 'Binding' || r.status === 'Awaiting policy') return r.quote.insurerName;
   if (r.status === 'Policy issued' || r.status === 'Declined' || r.status === 'Expired') return r.quote.insurerName;
   return 'Unassigned';
 }
 
 function sla(r: GatewayRequest) {
-  return ['Policy issued', 'Declined', 'Expired'].includes(r.status) ? 'Closed' : openFor(r.createdAt);
+  return CLOSED_STATUSES.includes(r.status) ? 'Closed' : openFor(r.createdAt);
 }
 
 /** Monthly totals for this year, for the overview chart. */
@@ -42,7 +43,7 @@ export function AsibOverview() {
   const max = Math.max(4, ...quotes, ...issued);
   const top = Math.ceil(max / 4) * 4;
   const month = new Date().getMonth();
-  const attention = (data?.all ?? []).filter((r) => !['Policy issued', 'Declined', 'Expired'].includes(r.status));
+  const attention = (data?.all ?? []).filter((r) => !CLOSED_STATUSES.includes(r.status));
   const shown = seg === 2 ? attention.filter((r) => Date.now() - new Date(r.createdAt).getTime() > DAY) : attention;
   return (
     <Workspace role="asib" active="home" h={{ pre: 'Welcome, ', accent: first, sub: 'Here is the gateway today across every partner and insurer' }}>
@@ -54,6 +55,8 @@ export function AsibOverview() {
             kpi('Quotes today', String(o.quotesToday), 'Submitted requests created today', I.file, 'teal'),
             kpi('Referred', String(o.pipeline.referred.count), o.pipeline.referred.note, I.brief, 'amber'),
             kpi('Policies issued', String(o.policiesIssued), 'Through the gateway', I.shield, 'green'),
+            kpi('Branches', String(o.branches.count), o.branches.note, I.building, 'blue'),
+            kpi('Average turnaround', o.averageTurnaround.label, o.averageTurnaround.note, I.clock, 'teal'),
           ]} />
           <Card span={7} title="My work queue" sub="Open requests, oldest first" seg={['Assigned to me', 'Team', 'Overdue']} segValue={seg} onSeg={setSeg} link="Work queue" linkTo="/a/queue">
             <ListView
@@ -63,8 +66,8 @@ export function AsibOverview() {
           </Card>
           <Card span={5} title="Pipeline" sub="Open requests by status" link="Open" linkTo="/a/queue">
             <div className="ibg-minis">
-              {([['Quoting', o.pipeline.quoting], ['Referred', o.pipeline.referred], ['Awaiting consent', o.pipeline.awaitingConsent], ['Binding', o.pipeline.binding]] as const).map(([l, p]) => (
-                <a key={l} className="ibg-mini" href="/a/queue" onClick={(e) => e.preventDefault()}>
+              {([['Quoting', o.pipeline.quoting], ['Referred', o.pipeline.referred], ['Awaiting consent', o.pipeline.awaitingConsent], ['Binding', o.pipeline.binding], ['Documents pending', o.pipeline.documentsPending], ['Awaiting policy', o.pipeline.awaitingPolicy]] as const).map(([l, p]) => (
+                <a key={l} className="ibg-mini" href={`/a/queue?status=${enc(l)}`} onClick={(e) => e.preventDefault()}>
                   <b>{p.count}</b>
                   <Chip s={l} />
                   <span>{p.note}</span>
@@ -82,7 +85,7 @@ export function AsibOverview() {
   );
 }
 
-const QUEUE_STATUSES = ['Status: All', 'Quoting', 'Awaiting consent', 'Referred', 'Binding', 'Policy issued', 'Declined', 'Expired'];
+const QUEUE_STATUSES = ['Status: All', 'Quoting', 'Awaiting consent', 'Referred', 'Binding', 'Documents pending', 'Awaiting policy', 'Policy issued', 'Declined', 'Expired'];
 
 export function AsibQueue() {
   const { data, error, loading, reload } = useGatewayData('asib', (api, t) => api.asibQueue(t));
@@ -110,6 +113,64 @@ export function AsibQueue() {
         </Card>
       </main>
     </Workspace>
+  );
+}
+
+/**
+ * ASIB request detail: the shared request screen plus the Documents card, where the desk records the
+ * vehicle photos, valuation report and signed proposal collected from the customer.
+ */
+export function AsibRequestDetail() {
+  return <RequestDetail role="asib" extra={(r, reload) => (r.documentsStatus ? [custom(<DocumentsCard r={r} onChanged={reload} />, { title: 'Documents', sub: 'Collected from the customer by WhatsApp or email', span: 7 })] : [])} />;
+}
+
+export function DocumentsCard({ r, onChanged }: { r: GatewayRequest; onChanged: () => void }) {
+  const session = useWorkspaceSession('asib');
+  const ibg = useIbg();
+  const [docs, setDocs] = useState(r.documentsStatus!);
+  const [status, setStatus] = useState(r.status);
+  const [busy, setBusy] = useState<DocumentKey | null>(null);
+  const [msg, setMsg] = useState('');
+  const editable = status === 'Documents pending';
+
+  async function mark(key: DocumentKey, received: boolean) {
+    setBusy(key);
+    setMsg('');
+    try {
+      const res = await ibg.updateDocuments(session.token, r.requestNo, { [key]: received });
+      setDocs(res.documentsStatus);
+      setStatus(res.status);
+      if (res.status !== 'Documents pending') onChanged();
+    } catch (e) {
+      setMsg((e as ApiError).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {status === 'Awaiting policy' && <Banner tone="ok" title="All documents received" text={`${r.quote.insurerName} can now upload the policy.`} />}
+      <ul className="ibg-docs" aria-label="Document checklist">
+        {DOCUMENT_ROWS.map(([key, label]) => {
+          const received = docs[key] === 'Received';
+          return (
+            <li key={key}>
+              <b>{label}</b>
+              <Chip s={docs[key]} />
+              {editable && (
+                <button type="button" className={`ibg-btn${received ? '' : ' primary'}`} disabled={busy !== null} aria-label={`${received ? 'Undo' : 'Mark received'}: ${label}`} onClick={() => void mark(key, !received)}>
+                  {busy === key ? 'Saving…' : received ? 'Undo' : 'Mark received'}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <span className="ibg-docs-meta">{docs.updatedBy ? `Last updated by ${docs.updatedBy}${docs.updatedAt ? ` · ${dateTime(docs.updatedAt)}` : ''}` : 'Not updated yet'}</span>
+      <span className="ibg-docs-meta">Collected from the customer by WhatsApp or email.</span>
+      {msg && <span role="alert" className="ibg-err">{msg}</span>}
+    </div>
   );
 }
 

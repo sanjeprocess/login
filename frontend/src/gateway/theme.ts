@@ -32,7 +32,7 @@ export const C = {
 /** Status chip colours [background, text]. */
 export const CH: Record<string, [string, string]> = {
   Quoting: ['#EEF4FB', '#0055A5'], Referred: ['#FFF4E0', '#8A5A00'], 'Awaiting consent': ['#E6F4F5', '#0B5F66'],
-  Binding: ['#D6E5F5', '#003870'], 'Policy issued': ['#E8F5EE', '#1F7A55'], Declined: ['#FDECEE', '#C2273B'],
+  Binding: ['#D6E5F5', '#003870'], 'Documents pending': ['#FDF0E6', '#8F4300'], 'Awaiting policy': ['#EEEBFA', '#4A3D9E'], 'Policy issued': ['#E8F5EE', '#1F7A55'], Declined: ['#FDECEE', '#C2273B'],
   Expired: ['#EEF1F5', '#5B6577'], 'Payment pending': ['#FFF4E0', '#8A5A00'], Paid: ['#E8F5EE', '#1F7A55'], Overdue: ['#FDECEE', '#C2273B'],
   Open: ['#EEF4FB', '#0055A5'], Assigned: ['#E6F4F5', '#0B5F66'], Resolved: ['#E8F5EE', '#1F7A55'], Unassigned: ['#EEF1F5', '#5B6577'],
   'In review': ['#D6E5F5', '#003870'], Received: ['#E8F5EE', '#1F7A55'], Pending: ['#FFF4E0', '#8A5A00'],
