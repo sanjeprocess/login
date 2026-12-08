@@ -66,15 +66,21 @@ interface MockLoginUser {
   userCode: string;
   name: string;
   email: string;
-  role: 'finance' | 'insurer';
+  role: 'finance' | 'insurer' | 'asib';
   mobiles: string[];
   partner?: string;
+  branch?: string;
   insurer?: string;
+  team?: string;
 }
 
 const LOGIN_USERS: MockLoginUser[] = [
-  { userCode: 'FU-01', name: 'Nadeesha Fernando', email: 'nadeesha.fernando@northgate.lk', role: 'finance', mobiles: ['771234567', '779999999'], partner: 'Northgate Finance PLC' },
+  { userCode: 'FU-01', name: 'Nadeesha Fernando', email: 'nadeesha.fernando@northgate.lk', role: 'finance', mobiles: ['771234567', '779999999'], partner: 'Northgate Finance PLC', branch: 'Colombo 02' },
+  { userCode: 'FU-02', name: 'Kamal Wijeratne', email: 'kamal.w@northgate.lk', role: 'finance', mobiles: ['770000006'], partner: 'Northgate Finance PLC', branch: 'Kandy City' },
   { userCode: 'IU-01', name: 'Dilani Wickramasinghe', email: 'dilani.w@insurer-a.lk', role: 'insurer', mobiles: ['772345678', '779999999'], insurer: 'Insurer A' },
+  { userCode: 'IU-02', name: 'Dilan Jayasuriya', email: 'dilan.j@insurer-b.lk', role: 'insurer', mobiles: ['770000005'], insurer: 'Insurer B' },
+  { userCode: 'AU-01', name: 'Shehani Wickramasinghe', email: 'shehani.w@asib.lk', role: 'asib', mobiles: ['770000003'], team: 'Motor desk' },
+  { userCode: 'AU-02', name: 'Ravindu Kumarasinghe', email: 'ravindu.k@asib.lk', role: 'asib', mobiles: ['770000004'], team: 'Desk' },
 ];
 
 interface MockState {
@@ -149,7 +155,9 @@ export class MockApi implements GatewayApi {
 
   /** Same rules as the backend: next /insurer... -> insurer users, other next -> finance users, none -> both. */
   async loginRequestOtp(p: { mode: 'emp' | 'phone'; value: string; next?: string }): Promise<LoginChallenge> {
-    const roles = p.next === undefined ? ['finance', 'insurer'] : /^\/insurer(?:[/?#]|$)/.test(p.next) ? ['insurer'] : ['finance'];
+    const roles = p.next === undefined
+      ? ['finance', 'insurer', 'asib']
+      : /^\/(?:insurer|i)(?:[/?#]|$)/.test(p.next) ? ['insurer'] : /^\/a(?:[/?#]|$)/.test(p.next) ? ['asib'] : ['finance'];
     const wanted = p.mode === 'emp' ? p.value.trim().toUpperCase() : p.value.replace(/\D/g, '').replace(/^94/, '').replace(/^0/, '');
     const found = LOGIN_USERS.filter((u) => roles.includes(u.role) && (p.mode === 'emp' ? u.userCode === wanted : u.mobiles.includes(wanted)));
     if (!found.length) {
@@ -179,10 +187,10 @@ export class MockApi implements GatewayApi {
     delete this.s.challenges[p.challengeId];
     const u = challenge.user;
     return this.wait({
-      token: `mock-login-${u.role}-${Date.now()}`,
+      token: `mock-login-${u.role}-${u.userCode}-${Date.now()}`,
       expiresInSeconds: 1800,
       expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-      user: { userCode: u.userCode, fullName: u.name, role: u.role, name: u.name, email: u.email, partner: u.partner, insurer: u.insurer },
+      user: { userCode: u.userCode, fullName: u.name, role: u.role, name: u.name, email: u.email, partner: u.partner, branch: u.branch, insurer: u.insurer, team: u.team },
     });
   }
 

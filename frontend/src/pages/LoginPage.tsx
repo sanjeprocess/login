@@ -172,7 +172,9 @@ export function LoginPage() {
           email: r.user.email ?? '',
           userCode: r.user.userCode,
           ...(r.user.partner ? { partner: r.user.partner } : {}),
+          ...(r.user.branch ? { branch: r.user.branch } : {}),
           ...(r.user.insurer ? { insurer: r.user.insurer } : {}),
+          ...(r.user.team ? { team: r.user.team } : {}),
         },
       });
       setWelcome(`Welcome, ${r.user.fullName || r.user.userCode}`);

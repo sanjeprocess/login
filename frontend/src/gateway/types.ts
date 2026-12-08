@@ -1,0 +1,249 @@
+/* Gateway v2 API types (mirror backend/src/gateway). */
+
+export type PlanCode = 'COMP' | 'TPFT' | 'TP';
+export type AddOnCode = 'SRCC' | 'TERR' | 'FLOOD' | 'PA' | 'WIND' | 'TOW';
+export type RequestStatus = 'Quoting' | 'Awaiting consent' | 'Referred' | 'Binding' | 'Policy issued' | 'Declined' | 'Expired';
+
+export interface QuoteInput {
+  policyType: 'Individual' | 'Corporate';
+  category: string;
+  make: string;
+  model: string;
+  year: number;
+  value: number;
+  driverAge: number;
+  usage: 'Private' | 'Business';
+  claimsLast3Years: number;
+  addOns: AddOnCode[];
+  prequal: boolean[];
+}
+
+export interface AddOnPrice {
+  code: AddOnCode;
+  name: string;
+  amount: number;
+  withTaxes: number;
+}
+
+export interface Quote {
+  insurerCode: string;
+  insurerName: string;
+  plan: PlanCode;
+  planName: string;
+  base: number;
+  loadings: { commercialUse: number; vehicleAge: number; youngDriver: number; claims: number };
+  minimumTopUp: number;
+  addOns: AddOnPrice[];
+  addOnTotal: number;
+  addOnPrices: AddOnPrice[];
+  net: number;
+  policyFee: number;
+  vat: number;
+  sscl: number;
+  roadSafetyLevy: number;
+  taxes: number;
+  final: number;
+  sumInsured: number | null;
+  excess: number;
+  exclusions: string[];
+  referral: { refer: boolean; reasons: string[] };
+  validUntil: string;
+  pricingVersion: string;
+  pricingMethod: 'API' | 'Macro';
+}
+
+export interface PriceResult {
+  quoteDate: string;
+  stopped: boolean;
+  stopReasons: string[];
+  referReasons: string[];
+  quotes: Quote[];
+  unavailable: { insurerCode: string; insurerName: string; reason: string }[];
+}
+
+export interface SubmitInput {
+  quote: QuoteInput;
+  choice: { insurerCode: string; plan: PlanCode };
+  customer: { name: string; nic: string; mobile: string; email?: string; address: string };
+  vehicle: { registrationNo: string; chassisNo: string; engineNo: string };
+  finance: { reference: string; facilityAmount?: number };
+  agreement: 'Yes' | 'No';
+  disagreement?: string;
+}
+
+export interface TimelineEvent {
+  key: string;
+  label: string;
+  at: string;
+  by?: string;
+  detail?: string;
+}
+
+export interface StoredDocument {
+  kind: 'policy' | 'card' | 'qr' | 'other';
+  name: string;
+  size: number;
+  url: string;
+  uploadedAt: string;
+  uploadedBy: string;
+}
+
+export interface GatewayRequest {
+  requestNo: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: { userCode: string; name: string };
+  partnerCode: string;
+  partnerName: string;
+  branch: string;
+  product: 'Motor';
+  policyType: 'Individual' | 'Corporate';
+  prequal: boolean[];
+  driverAge: number;
+  claimsLast3Years: number;
+  vehicle: { category: string; make: string; model: string; year: number; value: number; usage: string; registrationNo: string; chassisNo: string; engineNo: string };
+  customer: { name: string; nic: string; mobile: string; email?: string; address: string };
+  finance: { reference: string; facilityAmount?: number };
+  quote: Quote;
+  addOns: AddOnCode[];
+  agreement: 'Yes' | 'No';
+  status: RequestStatus;
+  referral?: {
+    source: 'rules' | 'customer';
+    reasons: string[];
+    disagreement?: string;
+    referredAt: string;
+    dueBy: string;
+    decision?: 'Approved' | 'Approved with loading' | 'Declined';
+    loadingPct?: number;
+    revisedPremium?: number;
+    reason?: string;
+    decidedBy?: string;
+    decidedAt?: string;
+  };
+  consent: { maskedMobile: string; rounds: number; attemptsLeft: number; sentAt?: string; verifiedAt?: string; result?: 'Verified' | 'Failed' };
+  binding?: { decision: 'Approved' | 'Rejected'; coverStart: string; note?: string; by: string; at: string };
+  policyNo?: string;
+  timeline: TimelineEvent[];
+  documents: StoredDocument[];
+  /** ASIB queue only: the insurer's pricing method. */
+  pathway?: 'API' | 'Macro';
+}
+
+export interface Policy {
+  policyNo: string;
+  requestNo: string;
+  insurerCode: string;
+  insurerName: string;
+  partnerCode: string;
+  partnerName: string;
+  branch: string;
+  customerName: string;
+  vehicle: string;
+  registrationNo: string;
+  plan: string;
+  planCode: PlanCode;
+  premium: number;
+  sumInsured: number | null;
+  excess: number;
+  addOns: string[];
+  startDate: string;
+  endDate: string;
+  paymentStatus: 'Payment pending' | 'Paid' | 'Overdue';
+  paymentDue: string;
+  documents: StoredDocument[];
+  issuedAt: string;
+  issuedBy: string;
+}
+
+export interface ConsentState {
+  maskedMobile: string;
+  sentAt?: string;
+  expiresInSeconds: number;
+  attemptsLeft: number;
+  round: number;
+}
+
+export interface VerifyResult extends ConsentState {
+  result: 'verified' | 'incorrect' | 'new_code_sent' | 'failed';
+  status?: RequestStatus;
+}
+
+export interface InsurerSettings {
+  code: string;
+  name: string;
+  active: boolean;
+  products: string;
+  pricingMethod: 'API' | 'Macro';
+  bindingMethod: 'API' | 'Portal';
+  pricingVersion: string;
+  acceptReferrals: boolean;
+  referralHours: number;
+  quoteApiUrl: string;
+}
+
+export interface PricingVersion {
+  id: string;
+  insurerCode: string;
+  insurerName: string;
+  version: string;
+  fileName: string;
+  uploadedBy: { userCode: string; name: string };
+  uploadedAt: string;
+  test: { passed: number; failed: number; total: number; largestChange: string };
+  status: 'Testing' | 'Failed' | 'Live' | 'Rejected' | 'Retired';
+  approvedBy?: { userCode: string; name: string };
+  approvedAt?: string;
+}
+
+export interface AuditEntry {
+  at: string;
+  who: string;
+  role: string;
+  action: string;
+  record: string;
+  details: string;
+}
+
+export interface AsibOverview {
+  openSubmissions: number;
+  olderThan24h: number;
+  quotesToday: number;
+  policiesIssued: number;
+  pipeline: Record<'quoting' | 'referred' | 'awaitingConsent' | 'binding', { count: number; note: string }>;
+  attention: GatewayRequest[];
+}
+
+export interface GatewayMeta {
+  categories: string[];
+  prequalQuestions: string[];
+  addOns: { code: AddOnCode; name: string }[];
+  insurers: { code: string; name: string }[];
+}
+
+/** Everything the gateway screens need. Implemented by HttpIbgApi and MockIbgApi. */
+export interface IbgApi {
+  price(token: string, input: QuoteInput): Promise<PriceResult>;
+  submit(token: string, input: SubmitInput): Promise<{ requestNo: string; status: RequestStatus }>;
+  listRequests(token: string): Promise<GatewayRequest[]>;
+  getRequest(token: string, requestNo: string): Promise<GatewayRequest>;
+  sendConsent(token: string, requestNo: string): Promise<ConsentState>;
+  verifyConsent(token: string, requestNo: string, code: string): Promise<VerifyResult>;
+
+  insurerQueue(token: string, type: 'referrals' | 'bindings' | 'uploads' | 'all'): Promise<GatewayRequest[]>;
+  referralDecision(token: string, requestNo: string, input: { decision: 'Approved' | 'Approved with loading' | 'Declined'; loadingPct?: number; reason: string }): Promise<{ status: RequestStatus; revisedPremium?: number }>;
+  binding(token: string, requestNo: string, input: { decision: 'approve' | 'reject'; coverStart: string; note?: string }): Promise<{ status: RequestStatus }>;
+  uploadPolicy(token: string, requestNo: string, input: { policyNo: string; startDate: string; endDate: string; policyPdf?: File; card?: File; qr?: File }): Promise<{ status: RequestStatus; policyNo: string }>;
+
+  listPolicies(token: string): Promise<Policy[]>;
+  getPolicy(token: string, policyNo: string): Promise<Policy>;
+
+  asibOverview(token: string): Promise<AsibOverview>;
+  asibQueue(token: string): Promise<GatewayRequest[]>;
+  listInsurers(token: string): Promise<InsurerSettings[]>;
+  updateInsurer(token: string, code: string, patch: Partial<Pick<InsurerSettings, 'pricingMethod' | 'bindingMethod' | 'quoteApiUrl' | 'acceptReferrals' | 'referralHours'>>): Promise<InsurerSettings>;
+  listAudit(token: string): Promise<AuditEntry[]>;
+  listPricingVersions(token: string): Promise<PricingVersion[]>;
+  uploadPricingVersion(token: string, input: { insurerCode: string; version: string; compPoints?: number; policyFee?: number; file: File }): Promise<PricingVersion>;
+  approvePricingVersion(token: string, id: string, input: { decision: 'approve' | 'reject'; comment?: string }): Promise<PricingVersion>;
+}

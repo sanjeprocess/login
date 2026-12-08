@@ -1,30 +1,64 @@
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { BindingPage } from './pages/BindingPage';
 import { ComparePage } from './pages/ComparePage';
-import { HomePage, NotFoundPage } from './pages/HomePage';
+import { NotFoundPage } from './pages/HomePage';
 import { InsurerResponsePage } from './pages/InsurerResponsePage';
 import { LoginPage } from './pages/LoginPage';
 import { SignedInPage } from './pages/SignedInPage';
-import { RequireFinance } from './components/RequireFinance';
+import { RequireFinance, RequireRole } from './components/RequireFinance';
 import { PaymentPage } from './pages/PaymentPage';
 import { StartRequestPage } from './pages/StartRequestPage';
+import { useAppSession } from './lib/session';
+import { defaultLanding } from './lib/safeNext';
+import { QuoteWizard } from './gateway/QuoteWizard';
+import { PartnerHome, PartnerRequests } from './gateway/screens/partner';
+import { PolicyDetail, RequestDetail } from './gateway/screens/shared';
+import { InsurerBindingApprove, InsurerBindings, InsurerHome, InsurerReferral, InsurerReferrals, InsurerUpload, InsurerUploads } from './gateway/screens/insurer';
+import type { Role } from './gateway/Workspace';
+
+/** "/": the signed-in user's workspace home, or /login. */
+function Home() {
+  const { session } = useAppSession();
+  return <Navigate to={session ? defaultLanding(session.user.role) : `/login?next=${encodeURIComponent('/')}`} replace />;
+}
+
+const as = (role: Role, el: JSX.Element) => <RequireRole role={role}>{el}</RequireRole>;
 
 /**
- * Routes. Emailed links from WorkHub24 point at these paths with ?req=<Request No>:
- *   T-01 Insurer response link  -> /insurer/respond?req=MIG-2026-0148
- *   T-02 Packages ready         -> /finance/compare?req=...
- *   T-04 Binding link           -> /insurer/binding?req=...
- *   T-06 Payment link           -> /insurer/payment?req=...
- * Front door: /login (User ID or mobile) -> ?next= or, with none, /start (finance) or /signed-in
- * (insurer). "/" and /start need a finance session; email-link screens show their own email
- * sign-in (OtpGate) unless the app-wide session already has the screen's role.
+ * Routes.
+ * Gateway v2 workspaces (docs/design/Insurance-Brokers-Gateway.html):
+ *   Partner /p/... and /quote, Insurer /i/..., ASIB /a/... (each needs a session of that role;
+ *   without one the screen sends the user to /login?next=<this screen>).
+ * Front door: /login (User ID or mobile) -> ?next= or the role's home (/p/home, /i/home, /a/overview).
+ * Earlier WF-01 webform screens, still reachable from WorkHub24 email links:
+ *   /insurer/respond, /finance/compare, /insurer/binding, /insurer/payment (?req=<Request No>), /start.
  */
 export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/signed-in" element={<SignedInPage />} />
-      <Route path="/" element={<RequireFinance><HomePage /></RequireFinance>} />
+      <Route path="/" element={<Home />} />
+
+      {/* Partner (finance user) */}
+      <Route path="/p/home" element={as('finance', <PartnerHome />)} />
+      <Route path="/quote" element={as('finance', <QuoteWizard />)} />
+      <Route path="/p/requests" element={as('finance', <PartnerRequests />)} />
+      <Route path="/p/requests/:no" element={as('finance', <RequestDetail role="finance" />)} />
+      <Route path="/p/policies/:no" element={as('finance', <PolicyDetail role="finance" />)} />
+
+      {/* Insurer */}
+      <Route path="/i/home" element={as('insurer', <InsurerHome />)} />
+      <Route path="/i/referrals" element={as('insurer', <InsurerReferrals />)} />
+      <Route path="/i/referrals/:no" element={as('insurer', <InsurerReferral />)} />
+      <Route path="/i/bindings" element={as('insurer', <InsurerBindings />)} />
+      <Route path="/i/bindings/:no" element={as('insurer', <InsurerBindingApprove />)} />
+      <Route path="/i/uploads" element={as('insurer', <InsurerUploads />)} />
+      <Route path="/i/uploads/:no" element={as('insurer', <InsurerUpload />)} />
+      <Route path="/i/requests/:no" element={as('insurer', <RequestDetail role="insurer" />)} />
+      <Route path="/i/policies/:no" element={as('insurer', <PolicyDetail role="insurer" />)} />
+
+      {/* Earlier WF-01 webform (email links) */}
       <Route path="/start" element={<RequireFinance><StartRequestPage /></RequireFinance>} />
       <Route path="/insurer/respond" element={<InsurerResponsePage />} />
       <Route path="/finance/compare" element={<ComparePage />} />

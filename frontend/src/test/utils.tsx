@@ -5,6 +5,8 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { App } from '../App';
 import { ApiProvider } from '../api/client';
 import { MOCK, MockApi } from '../api/mockApi';
+import { IbgApiProvider } from '../gateway/api';
+import { MockIbgApi } from '../gateway/mock';
 import { screen } from '@testing-library/react';
 
 /** Render a page at a route with an instant mock API. */
@@ -38,19 +40,22 @@ export async function enterCode(user: ReturnType<typeof userEvent.setup>, code: 
   await user.paste(code);
 }
 
-/** Render the whole app (all routes) at a path, with an instant mock API. */
-export function renderApp(path: string) {
+/** Render the whole app (all routes) at a path, with instant mock APIs (seeded gateway data unless seed is false). */
+export function renderApp(path: string, opts: { seed?: boolean; ibg?: MockIbgApi } = {}) {
   const api = new MockApi(0);
+  const ibg = opts.ibg ?? new MockIbgApi(0, opts.seed ?? true);
   const user = userEvent.setup();
   const utils = render(
     <ApiProvider api={api}>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-        <LocationProbe />
-      </MemoryRouter>
+      <IbgApiProvider api={ibg}>
+        <MemoryRouter initialEntries={[path]}>
+          <App />
+          <LocationProbe />
+        </MemoryRouter>
+      </IbgApiProvider>
     </ApiProvider>,
   );
-  return { api, user, ...utils };
+  return { api, ibg, user, ...utils };
 }
 
 /** Exposes the current route (path + query) for assertions. */

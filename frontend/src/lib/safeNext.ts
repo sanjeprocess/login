@@ -10,7 +10,9 @@ export function safeNext(value: string | null | undefined): string | undefined {
   return value;
 }
 
-/** Where a signed-in user goes when there is no next: finance -> Screen 1, insurer -> the signed-in page. */
-export function defaultLanding(role: 'finance' | 'insurer'): string {
-  return role === 'finance' ? '/start' : '/signed-in';
+/** Where a signed-in user goes when there is no next: their workspace home. */
+export function defaultLanding(role: 'finance' | 'insurer' | 'asib'): string {
+  if (role === 'insurer') return '/i/home';
+  if (role === 'asib') return '/a/overview';
+  return '/p/home';
 }

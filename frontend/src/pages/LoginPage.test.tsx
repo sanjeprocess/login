@@ -9,13 +9,13 @@ const SLOW = { timeout: 3000 };
 const stored = () => JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? 'null');
 
 describe('/login (User ID or mobile)', () => {
-  it('signs an insurer in by User ID with no next and opens the signed-in page', async () => {
+  it('signs an insurer in by User ID with no next and opens the insurer home', async () => {
     const { user } = renderApp('/login');
     await signInViaLogin(user, MOCK.insurerUserCode);
     expect(await screen.findByRole('heading', { name: /welcome, dilani wickramasinghe/i })).toBeInTheDocument();
-    expect(await screen.findByText(/open the link in your email to respond to a request/i, {}, SLOW)).toBeInTheDocument();
-    expect(currentLocation()).toBe('/signed-in');
-    expect(screen.getByText(/signed in as/i)).toHaveTextContent('Signed in as Dilani Wickramasinghe · Sign out');
+    expect(await screen.findByRole('heading', { name: /^welcome, dilani$/i }, SLOW)).toBeInTheDocument();
+    expect(currentLocation()).toBe('/i/home');
+    expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument();
     expect(stored()).toMatchObject({ user: { role: 'insurer', userCode: 'IU-01', name: 'Dilani Wickramasinghe' } });
   });
 
@@ -55,8 +55,8 @@ describe('/login (User ID or mobile)', () => {
     for (const bad of ['//evil.com', 'https://evil.com/start']) {
       const { user, unmount } = renderApp(`/login?next=${encodeURIComponent(bad)}`);
       await signInViaLogin(user, MOCK.financeUserCode);
-      expect(await screen.findByRole('heading', { name: /start a cover request/i }, SLOW)).toBeInTheDocument();
-      expect(currentLocation()).toBe('/start');
+      expect(await screen.findByRole('heading', { name: /^welcome, nadeesha$/i }, SLOW)).toBeInTheDocument();
+      expect(currentLocation()).toBe('/p/home');
       unmount();
       sessionStorage.clear();
     }
@@ -103,13 +103,13 @@ describe('/login (User ID or mobile)', () => {
     const { api, user } = renderApp('/login');
     const logout = vi.spyOn(api, 'logout');
     await signInViaLogin(user, MOCK.financeUserCode);
-    await screen.findByRole('heading', { name: /start a cover request/i }, SLOW);
+    await screen.findByRole('heading', { name: /^welcome, nadeesha$/i }, SLOW);
     const token = stored().token;
     await user.click(screen.getByRole('button', { name: /sign out/i }));
     expect(logout).toHaveBeenCalledWith(token);
-    // No finance session any more: Screen 1 sends the user back to /login.
+    // Signing out of a workspace goes back to /login.
     await screen.findByRole('heading', { name: /^sign in$/i });
-    expect(currentLocation()).toBe(`/login?next=${encodeURIComponent('/start')}`);
+    expect(currentLocation()).toBe('/login');
     expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
   });
 
@@ -131,7 +131,7 @@ describe('Front door redirects', () => {
   it('keeps OtpGate on email-link screens when the session has the other role', async () => {
     const first = renderApp('/login');
     await signInViaLogin(first.user, MOCK.insurerUserCode);
-    await screen.findByText(/open the link in your email/i, {}, SLOW);
+    await screen.findByRole('heading', { name: /^welcome, dilani$/i }, SLOW);
     first.unmount();
     // The insurer session stays in sessionStorage but does not open the finance screen:
     // its email sign-in shows instead.

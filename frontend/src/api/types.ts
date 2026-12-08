@@ -8,13 +8,18 @@ export type SignInScreen = 'response' | 'compare' | 'binding' | 'payment';
 export interface SessionUser {
   name: string;
   email: string;
-  role: 'finance' | 'insurer';
-  /** User ID (userCode) from the finance users or insurer users view */
+  /** finance = Partner, insurer, asib = ASIB staff */
+  role: 'finance' | 'insurer' | 'asib';
+  /** User ID (userCode) from the finance, insurer or ASIB users view */
   userCode?: string;
   /** Finance partner name (finance users) */
   partner?: string;
+  /** Partner branch (finance users) */
+  branch?: string;
   /** Insurer name (insurer users) */
   insurer?: string;
+  /** ASIB team, e.g. "Motor desk" */
+  team?: string;
   /** Department label shown in the header, e.g. "Underwriting" */
   department?: string;
 }
@@ -248,7 +253,7 @@ export interface LoginResult {
   token: string;
   expiresInSeconds: number;
   expiresAt?: string;
-  user: { userCode: string; fullName: string; role: SessionUser['role']; name?: string; email?: string; partner?: string; insurer?: string };
+  user: { userCode: string; fullName: string; role: SessionUser['role']; name?: string; email?: string; partner?: string; branch?: string; insurer?: string; team?: string };
 }
 
 /** Everything the screens need from the backend. Implemented by HttpApi and MockApi. */
