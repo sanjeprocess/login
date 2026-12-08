@@ -9,6 +9,8 @@ export interface SessionUser {
   name: string;
   email: string;
   role: 'finance' | 'insurer';
+  /** User ID (userCode) from the finance users or insurer users view */
+  userCode?: string;
   /** Finance partner name (finance users) */
   partner?: string;
   /** Insurer name (insurer users) */
@@ -210,6 +212,13 @@ export type ApiErrorCode =
   | 'VALIDATION'
   | 'SESSION_EXPIRED'
   | 'NETWORK'
+  /* /login page codes */
+  | 'NOT_FOUND'
+  | 'AMBIGUOUS'
+  | 'RATE_LIMITED'
+  | 'BAD_REQUEST'
+  | 'SERVER_ERROR'
+  | 'UNAUTHENTICATED'
   | 'UNKNOWN';
 
 export class ApiError extends Error {
@@ -226,10 +235,32 @@ export class ApiError extends Error {
   }
 }
 
+/** /login: who the code was sent to. The browser holds only challengeId, never the user's row. */
+export interface LoginChallenge {
+  challengeId: string;
+  userCode: string;
+  fullName: string;
+  maskedPhone: string;
+  expiresInSeconds: number;
+}
+
+export interface LoginResult {
+  token: string;
+  expiresInSeconds: number;
+  expiresAt?: string;
+  user: { userCode: string; fullName: string; role: SessionUser['role']; name?: string; email?: string; partner?: string; insurer?: string };
+}
+
 /** Everything the screens need from the backend. Implemented by HttpApi and MockApi. */
 export interface GatewayApi {
   requestOtp(p: { email: string; purpose: Purpose; requestNo?: string; screen?: SignInScreen }): Promise<{ resendAfterSeconds: number }>;
   verifyOtp(p: { email: string; code: string; purpose: Purpose; requestNo?: string; screen?: SignInScreen }): Promise<Session>;
+
+  /** /login (User ID or mobile). `next` decides which users list is searched. */
+  loginRequestOtp(p: { mode: 'emp' | 'phone'; value: string; next?: string }): Promise<LoginChallenge>;
+  loginVerifyOtp(p: { challengeId: string; code: string }): Promise<LoginResult>;
+  /** Ends the session on the backend (either sign-in). */
+  logout(token: string): Promise<void>;
 
   checkChassis(token: string, chassisNo: string): Promise<{ exists: boolean }>;
   submitRequest(token: string, payload: RequestPayload): Promise<{ requestNo: string }>;

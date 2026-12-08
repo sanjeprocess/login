@@ -10,14 +10,14 @@ import { OtpGate } from '../components/OtpGate';
 import { Actions, Button, Card, DefList, ErrorSummary, GroupHead, Guide, Loading, NextSteps, PendingNotice, SecTitle, TextAreaField, TextField, type FieldError } from '../components/ui';
 import { focusSummary, useForm, type Rule } from '../lib/form';
 import { dateTime, longDate, money } from '../lib/format';
-import { sessionKey, useSession } from '../lib/session';
+import { useSession } from '../lib/session';
 import { useLoad } from '../lib/useLoad';
 import { fileError, V } from '../lib/validators';
 
 export function BindingPage() {
   const [params] = useSearchParams();
   const requestNo = params.get('req') || '';
-  const { session, setSession, expired } = useSession(sessionKey('binding', requestNo));
+  const { session, setSession, expired } = useSession('insurer');
   if (!requestNo) return <LinkError code="LINK_INVALID" />;
   if (!session) return <OtpGate purpose="insurer_signin" requestNo={requestNo} screen="binding"onVerified={setSession} sessionEnded={expired} context={`Request ${requestNo}`} />;
   return <Binding requestNo={requestNo} session={session} onSessionEnd={() => setSession(null)} />;

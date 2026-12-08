@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useApi } from '../api/client';
 import { ApiError, type CoverType, type CustomerType, type FacilityType, type RequestPayload, type VehicleCondition, type VehicleUsage } from '../api/types';
 import { Layout } from '../components/Layout';
-import { OtpGate } from '../components/OtpGate';
+import { Navigate } from 'react-router-dom';
 import {
   Actions,
   Button,
@@ -27,7 +27,7 @@ import {
 } from '../components/ui';
 import { focusSummary, useForm, type Rule } from '../lib/form';
 import { formatAmountInput, formatMobile, longDate, money, pad2 } from '../lib/format';
-import { sessionKey, useSession } from '../lib/session';
+import { useSession } from '../lib/session';
 import { parseAmount, V } from '../lib/validators';
 
 export const VEHICLE_CATEGORIES = ['Motor car', 'Dual purpose (van / cab)', 'SUV / Jeep', 'Motorcycle', 'Three-wheeler', 'Lorry', 'Bus'];
@@ -100,10 +100,10 @@ const EMPTY = {
   'cv-rem': '',
 };
 
+/** Screen 1. Sign-in is the /login page: with no finance session, the route redirects there (RequireFinance). */
 export function StartRequestPage() {
-  const key = sessionKey('start');
-  const { session, setSession, expired } = useSession(key);
-  if (!session) return <OtpGate purpose="finance_signin" onVerified={setSession} sessionEnded={expired} context="New insurance request" />;
+  const { session, setSession } = useSession('finance');
+  if (!session) return <Navigate to={`/login?next=${encodeURIComponent('/start')}`} replace />;
   return <RequestForm token={session.token} user={session.user} expiresAt={session.expiresAt} onSessionEnd={() => setSession(null)} />;
 }
 

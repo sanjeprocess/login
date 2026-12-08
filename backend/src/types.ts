@@ -4,6 +4,8 @@ export interface SessionUser {
   name: string;
   email: string;
   role: 'finance' | 'insurer';
+  /** User ID (userCode) from the finance users or insurer users view. */
+  userCode?: string;
   partner?: string;
   insurer?: string;
   insurerCode?: string;

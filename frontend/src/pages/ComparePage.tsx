@@ -9,13 +9,13 @@ import { OtpGate } from '../components/OtpGate';
 import { OtpInput } from '../components/OtpInput';
 import { Actions, Button, Callout, Card, DefList, Guide, Loading, NextSteps, PendingNotice, ProgressBar, SecTitle, TextButton } from '../components/ui';
 import { dateTime, longDate, money, pad2 } from '../lib/format';
-import { sessionKey, useSession } from '../lib/session';
+import { useSession } from '../lib/session';
 import { useLoad } from '../lib/useLoad';
 
 export function ComparePage() {
   const [params] = useSearchParams();
   const requestNo = params.get('req') || '';
-  const { session, setSession, expired } = useSession(sessionKey('compare', requestNo));
+  const { session, setSession, expired } = useSession('finance');
   if (!requestNo) return <LinkError code="LINK_INVALID" />;
   if (!session) return <OtpGate purpose="finance_signin" requestNo={requestNo} screen="compare"onVerified={setSession} sessionEnded={expired} context={`Request ${requestNo}`} />;
   return <Compare requestNo={requestNo} session={session} onSessionEnd={() => setSession(null)} />;

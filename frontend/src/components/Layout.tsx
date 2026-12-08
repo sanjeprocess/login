@@ -1,8 +1,9 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useApi } from '../api/client';
 import { config } from '../config';
 import { MOCK } from '../api/mockApi';
 import { mmss } from '../lib/format';
-import { useSecondsLeft } from '../lib/session';
+import { setAppSession, useAppSession, useSecondsLeft } from '../lib/session';
 
 export interface Hero {
   eyebrow: string;
@@ -22,6 +23,34 @@ function SessionBar({ email, expiresAt, scope }: { email: string; expiresAt: str
         {scope ? ` · ${scope}` : ' · Progress is kept until then'}
       </span>
     </div>
+  );
+}
+
+/** "Signed in as <name> · Sign out". Sign out ends the session on the backend and in this browser. */
+function SignedIn() {
+  const api = useApi();
+  const { session } = useAppSession();
+  const [busy, setBusy] = useState(false);
+  if (!session) return null;
+  async function signOut() {
+    if (!session) return;
+    setBusy(true);
+    try {
+      await api.logout(session.token);
+    } catch {
+      /* the browser session is cleared anyway; the backend one runs out on its own */
+    } finally {
+      setAppSession(null);
+      setBusy(false);
+    }
+  }
+  return (
+    <span className="signed-in">
+      Signed in as <strong>{session.user.name || session.user.userCode}</strong> ·{' '}
+      <button type="button" className="link" onClick={signOut} disabled={busy}>
+        Sign out
+      </button>
+    </span>
   );
 }
 
@@ -60,9 +89,12 @@ export function Layout(p: {
             Motor Insurance Gateway
           </span>
           {p.partner ? <span className="partner">{p.partner}</span> : <span />}
-          <a className="help" href="#help">
-            Help
-          </a>
+          <span className="top-right">
+            <SignedIn />
+            <a className="help" href="#help">
+              Help
+            </a>
+          </span>
         </nav>
         {p.session ? <SessionBar {...p.session} /> : null}
         <header className="hero">

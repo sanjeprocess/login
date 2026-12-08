@@ -6,6 +6,8 @@ import { ApiError } from '../errors.js';
 import { requireSession } from '../auth/middleware.js';
 import { getItemByRequestNo, getRequestSummary } from '../services/requestService.js';
 import { requireOpenTask } from '../services/taskAccess.js';
+import { sessionUser } from '../auth/middleware.js';
+import { requireLinkedToRequest } from '../services/requestAccess.js';
 import { normalizePackageRow, priceForPackage, roundCurrency, splitCovers, type PackageRow } from '../services/matching.js';
 import type { OffersRepository, OtpAttemptsRepository } from '../services/offersStore.js';
 import type { WorkHub24Client } from '../wh24/client.js';
@@ -137,11 +139,13 @@ export function createFinanceRoutes(
 ) {
   const router = express.Router();
 
-  router.get('/finance/requests/:requestNo/offers', requireSession('finance', true), async (req, res, next) => {
+  router.get('/finance/requests/:requestNo/offers', requireSession('finance'), async (req, res, next) => {
     try {
       const requestNo = getRequestNo(req);
       const requestItem = await getItemByRequestNo(wh24Client, requestNo);
       if (!requestItem) throw new ApiError('LINK_INVALID', 'Request link is invalid.');
+      // Request check on the route itself: a /login session is not tied to a request.
+      await requireLinkedToRequest(wh24Client, requestItem, sessionUser(req), 'compare');
 
       const selectedInsurer = String(requestItem.fields.I2 ?? '');
       if (selectedInsurer) {
@@ -186,12 +190,14 @@ export function createFinanceRoutes(
     }
   });
 
-  router.post('/finance/requests/:requestNo/select', requireSession('finance', true), async (req, res, next) => {
+  router.post('/finance/requests/:requestNo/select', requireSession('finance'), async (req, res, next) => {
     try {
       const body = selectSchema.parse(req.body);
       const requestNo = getRequestNo(req);
       const requestItem = await getItemByRequestNo(wh24Client, requestNo);
       if (!requestItem) throw new ApiError('LINK_INVALID', 'Request link is invalid.');
+      // Request check on the route itself: a /login session is not tied to a request.
+      await requireLinkedToRequest(wh24Client, requestItem, sessionUser(req), 'compare');
       await requireOpenTask(wh24Client, requestItem, 'Awaiting Package Selection');
       assertCanCompare(requestItem.fields);
 
@@ -226,12 +232,14 @@ export function createFinanceRoutes(
     }
   });
 
-  router.post('/finance/requests/:requestNo/customer-otp', requireSession('finance', true), async (req, res, next) => {
+  router.post('/finance/requests/:requestNo/customer-otp', requireSession('finance'), async (req, res, next) => {
     try {
       const body = otpSchema.parse(req.body);
       const requestNo = getRequestNo(req);
       const requestItem = await getItemByRequestNo(wh24Client, requestNo);
       if (!requestItem) throw new ApiError('LINK_INVALID', 'Request link is invalid.');
+      // Request check on the route itself: a /login session is not tied to a request.
+      await requireLinkedToRequest(wh24Client, requestItem, sessionUser(req), 'compare');
       await requireOpenTask(wh24Client, requestItem, 'Awaiting OTP Verification');
       if (!String(requestItem.fields.I2 ?? '').trim()) {
         throw new ApiError('ALREADY_SUBMITTED', 'A package must be selected before customer verification.');

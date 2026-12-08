@@ -10,6 +10,8 @@ import { ApiError } from '../errors.js';
 import { requireSession } from '../auth/middleware.js';
 import { getItemByRequestNo, getRequestSummary } from '../services/requestService.js';
 import { requireOpenTask } from '../services/taskAccess.js';
+import { sessionUser } from '../auth/middleware.js';
+import { requireLinkedToRequest } from '../services/requestAccess.js';
 import {
   isRecommendable,
   normalizePackageRow,
@@ -129,11 +131,13 @@ export function createInsurerRoutes(
 ) {
   const router = express.Router();
 
-  router.get('/insurer/requests/:requestNo/response', requireSession('insurer', true), async (req, res, next) => {
+  router.get('/insurer/requests/:requestNo/response', requireSession('insurer'), async (req, res, next) => {
     try {
       const requestNo = getRequestNo(req);
       const requestItem = await getItemByRequestNo(wh24Client, requestNo);
       if (!requestItem) throw new ApiError('LINK_INVALID', 'Request link is invalid.');
+      // Request check on the route itself: a /login session is not tied to a request.
+      await requireLinkedToRequest(wh24Client, requestItem, sessionUser(req), 'response');
       const insurerName = getInsurerName(req);
       // The open task is the only gate. A stored offer is written only after the task completes,
       // so an offer seen while the task is still open is a half-finished attempt and may be resubmitted.
@@ -154,12 +158,14 @@ export function createInsurerRoutes(
     }
   });
 
-  router.post('/insurer/requests/:requestNo/response', requireSession('insurer', true), async (req, res, next) => {
+  router.post('/insurer/requests/:requestNo/response', requireSession('insurer'), async (req, res, next) => {
     try {
       const body = responseSchema.parse(req.body);
       const requestNo = getRequestNo(req);
       const requestItem = await getItemByRequestNo(wh24Client, requestNo);
       if (!requestItem) throw new ApiError('LINK_INVALID', 'Request link is invalid.');
+      // Request check on the route itself: a /login session is not tied to a request.
+      await requireLinkedToRequest(wh24Client, requestItem, sessionUser(req), 'response');
       // Access is decided by the open WF-01 task, not by Status. updateAndCompleteTask
       // checks again under the card lock before writing.
       await requireOpenTask(wh24Client, requestItem, 'Awaiting Insurer Responses');
@@ -276,11 +282,13 @@ export function createInsurerRoutes(
     }
   });
 
-  router.get('/insurer/requests/:requestNo/binding', requireSession('insurer', true), async (req, res, next) => {
+  router.get('/insurer/requests/:requestNo/binding', requireSession('insurer'), async (req, res, next) => {
     try {
       const requestNo = getRequestNo(req);
       const requestItem = await getItemByRequestNo(wh24Client, requestNo);
       if (!requestItem) throw new ApiError('LINK_INVALID', 'Request link is invalid.');
+      // Request check on the route itself: a /login session is not tied to a request.
+      await requireLinkedToRequest(wh24Client, requestItem, sessionUser(req), 'binding');
       await requireOpenTask(wh24Client, requestItem, 'Awaiting Policy Upload');
       const insurerName = getInsurerName(req);
       if (String(requestItem.fields.I2 ?? '') !== insurerName) {
@@ -326,7 +334,7 @@ export function createInsurerRoutes(
     }
   });
 
-  router.post('/insurer/requests/:requestNo/binding', requireSession('insurer', true), bindingUpload.fields([
+  router.post('/insurer/requests/:requestNo/binding', requireSession('insurer'), bindingUpload.fields([
     { name: 'quotationFile', maxCount: 1 },
     { name: 'policyFiles', maxCount: 10 }
   ]), async (req, res, next) => {
@@ -334,6 +342,8 @@ export function createInsurerRoutes(
       const requestNo = getRequestNo(req);
       const requestItem = await getItemByRequestNo(wh24Client, requestNo);
       if (!requestItem) throw new ApiError('LINK_INVALID', 'Request link is invalid.');
+      // Request check on the route itself: a /login session is not tied to a request.
+      await requireLinkedToRequest(wh24Client, requestItem, sessionUser(req), 'binding');
       await requireOpenTask(wh24Client, requestItem, 'Awaiting Policy Upload');
       const insurerName = getInsurerName(req);
       if (String(requestItem.fields.I2 ?? '') !== insurerName) {
@@ -388,11 +398,11 @@ export function createInsurerRoutes(
     }
   });
 
-  router.get('/insurer/requests/:requestNo/payment', requireSession('insurer', true), (_req, _res, next) => {
+  router.get('/insurer/requests/:requestNo/payment', requireSession('insurer'), (_req, _res, next) => {
     return next(new ApiError('REQUEST_CLOSED', 'This request is closed.'));
   });
 
-  router.post('/insurer/requests/:requestNo/payment', requireSession('insurer', true), (_req, _res, next) => {
+  router.post('/insurer/requests/:requestNo/payment', requireSession('insurer'), (_req, _res, next) => {
     return next(new ApiError('REQUEST_CLOSED', 'This request is closed.'));
   });
 

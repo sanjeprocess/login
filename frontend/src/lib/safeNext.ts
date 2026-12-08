@@ -1,0 +1,16 @@
+/**
+ * The ?next= target after sign-in: only a relative path starting with "/" (never "//", "/\" or a
+ * full URL). Anything else is ignored, so a link can never send the user to another site.
+ */
+export function safeNext(value: string | null | undefined): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return undefined;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(value)) return undefined;
+  return value;
+}
+
+/** Where a signed-in user goes when there is no next: finance -> Screen 1, insurer -> the signed-in page. */
+export function defaultLanding(role: 'finance' | 'insurer'): string {
+  return role === 'finance' ? '/start' : '/signed-in';
+}

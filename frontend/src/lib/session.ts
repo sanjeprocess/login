@@ -1,18 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Session } from '../api/types';
+import type { Session, SessionUser } from '../api/types';
+
+type Role = SessionUser['role'];
 
 /*
- * The session token lives in sessionStorage, scoped to one screen and one request,
- * so a link for one request never unlocks another. It is cleared when the tab closes.
+ * ONE app-wide session, whichever sign-in made it: the /login page (User ID or mobile) or the
+ * email sign-in (OtpGate) on an email-link screen. It holds the token plus the user's role, name
+ * and userCode, lasts 30 minutes, and is cleared when the tab closes or on sign-out.
+ * It is not tied to a request: the backend checks the request on every screen route.
  */
 
-function read(key: string): Session | null {
+export const SESSION_KEY = 'mig.session';
+
+const listeners = new Set<() => void>();
+
+export function readSession(): Session | null {
   try {
-    const raw = sessionStorage.getItem(key);
+    const raw = sessionStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as Session;
-    if (!s.expiresAt || new Date(s.expiresAt).getTime() <= Date.now()) {
-      sessionStorage.removeItem(key);
+    if (!s.token || !s.user?.role || !s.expiresAt || new Date(s.expiresAt).getTime() <= Date.now()) {
+      sessionStorage.removeItem(SESSION_KEY);
       return null;
     }
     return s;
@@ -21,47 +29,56 @@ function read(key: string): Session | null {
   }
 }
 
-function write(key: string, s: Session | null) {
+/** Write (or clear) the app-wide session and tell every screen. */
+export function setAppSession(s: Session | null) {
   try {
-    if (s) sessionStorage.setItem(key, JSON.stringify(s));
-    else sessionStorage.removeItem(key);
+    if (s) sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
+    else sessionStorage.removeItem(SESSION_KEY);
   } catch {
     /* storage unavailable: the session simply lasts for this page view */
   }
+  listeners.forEach((listener) => listener());
 }
 
-export function sessionKey(screen: string, requestNo?: string) {
-  return `mig.session.${screen}.${requestNo || 'new'}`;
-}
-
-export function useSession(key: string) {
-  const [session, setState] = useState<Session | null>(() => read(key));
+/** The app-wide session (any role); `expired` turns true when it ran out on this screen. */
+export function useAppSession() {
+  const [session, setState] = useState<Session | null>(() => readSession());
   const [expired, setExpired] = useState(false);
 
-  const set = useCallback(
-    (s: Session | null) => {
-      write(key, s);
-      setState(s);
-      if (s) setExpired(false);
-    },
-    [key],
-  );
-
-  /** End the session early, e.g. after a successful submit. */
-  const end = useCallback(() => set(null), [set]);
+  useEffect(() => {
+    const listener = () => {
+      const next = readSession();
+      setState(next);
+      if (next) setExpired(false);
+    };
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }, []);
 
   useEffect(() => {
     if (!session) return;
     const ms = new Date(session.expiresAt).getTime() - Date.now();
     const t = setTimeout(() => {
-      write(key, null);
-      setState(null);
       setExpired(true);
+      setAppSession(null);
     }, Math.max(0, ms));
     return () => clearTimeout(t);
-  }, [session, key]);
+  }, [session]);
 
-  return { session, setSession: set, endSession: end, expired };
+  return { session, expired };
+}
+
+/**
+ * The session a screen can use: the app-wide session when it has this screen's role, else null
+ * (the screen then shows its sign-in). Setting it replaces the app-wide session.
+ */
+export function useSession(role: Role) {
+  const { session, expired } = useAppSession();
+  const set = useCallback((s: Session | null) => setAppSession(s), []);
+  const end = useCallback(() => setAppSession(null), []);
+  return { session: session && session.user.role === role ? session : null, setSession: set, endSession: end, expired };
 }
 
 /** Seconds left until an ISO time, updated every second. */

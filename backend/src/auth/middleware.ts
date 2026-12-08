@@ -1,33 +1,33 @@
 import type { NextFunction, Request, Response } from 'express';
 
 import { ApiError } from '../errors.js';
-import { verifySession, getSessionFromAuthorization } from './sessionService.js';
+import { activeSession, getSessionFromAuthorization } from './sessionService.js';
+import type { SessionUser } from '../types.js';
 
-export function requireSession(role: 'finance' | 'insurer', scopeToRequest = false) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const session = getSessionFromAuthorization(req.headers.authorization) ?? (req as any).session;
-    if (!session) {
+/**
+ * A live session of the given role. Sessions are app-wide (email link or /login sign-in), so this
+ * checks the role only; each screen route then checks the request (services/requestAccess.ts).
+ */
+export function requireSession(role: 'finance' | 'insurer') {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (!getSessionFromAuthorization(req.headers.authorization)) {
       return next(new ApiError('SESSION_EXPIRED', 'Session expired or missing.'));
     }
-
+    const session = activeSession(req.headers.authorization);
+    if (!session) {
+      return next(new ApiError('SESSION_EXPIRED', 'Session expired or invalid.'));
+    }
     if (session.user.role !== role) {
       return next(new ApiError('NOT_AUTHORISED', 'You are not authorised for this action.'));
     }
-
-    let requestNo: string | undefined;
-    if (scopeToRequest) {
-      requestNo = typeof req.params.requestNo === 'string' ? req.params.requestNo : Array.isArray(req.params.requestNo) ? req.params.requestNo[0] : undefined;
-      if (requestNo && session.requestNo && session.requestNo !== requestNo) {
-        return next(new ApiError('NOT_AUTHORISED', 'This session is scoped to a different request.'));
-      }
-    }
-
-    try {
-      const verified = verifySession(session.token, requestNo);
-      (req as any).session = verified;
-      return next();
-    } catch (error) {
-      return next(new ApiError('SESSION_EXPIRED', 'Session expired or invalid.'));
-    }
+    (req as Request & { session?: unknown }).session = session;
+    return next();
   };
+}
+
+/** The session user requireSession attached to the request. */
+export function sessionUser(req: Request): SessionUser {
+  const session = (req as Request & { session?: { user?: SessionUser } }).session;
+  if (!session?.user) throw new ApiError('SESSION_EXPIRED', 'Session expired or missing.');
+  return session.user;
 }

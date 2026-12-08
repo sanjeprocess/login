@@ -34,6 +34,10 @@ nav.top{display:flex;align-items:center;justify-content:space-between;gap:16px;p
 .brand i{width:8px;height:8px;background:var(--accent);display:inline-block}
 .partner{color:var(--muted);font-size:13px}
 .help{font-size:13px;text-decoration:none;border-bottom:1px solid var(--ink);padding-bottom:2px}
+.top-right{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.signed-in{color:var(--muted);font-size:13px}
+.signed-in strong{color:var(--ink);font-weight:500}
+.signed-in .link{padding:0;font-size:13px}
 .session{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 16px;background:var(--surface);border:1px solid var(--line-soft);font-size:13px;color:var(--muted)}
 .session strong{color:var(--ink);font-weight:500}
 .session .mono{color:var(--ink)}

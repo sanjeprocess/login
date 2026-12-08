@@ -3,6 +3,9 @@ import { BindingPage } from './pages/BindingPage';
 import { ComparePage } from './pages/ComparePage';
 import { HomePage, NotFoundPage } from './pages/HomePage';
 import { InsurerResponsePage } from './pages/InsurerResponsePage';
+import { LoginPage } from './pages/LoginPage';
+import { SignedInPage } from './pages/SignedInPage';
+import { RequireFinance } from './components/RequireFinance';
 import { PaymentPage } from './pages/PaymentPage';
 import { StartRequestPage } from './pages/StartRequestPage';
 
@@ -12,12 +15,17 @@ import { StartRequestPage } from './pages/StartRequestPage';
  *   T-02 Packages ready         -> /finance/compare?req=...
  *   T-04 Binding link           -> /insurer/binding?req=...
  *   T-06 Payment link           -> /insurer/payment?req=...
+ * Front door: /login (User ID or mobile) -> ?next= or, with none, /start (finance) or /signed-in
+ * (insurer). "/" and /start need a finance session; email-link screens show their own email
+ * sign-in (OtpGate) unless the app-wide session already has the screen's role.
  */
 export function App() {
   return (
     <Routes>
-      <Route path="/" element={<HomePage />} />
-      <Route path="/start" element={<StartRequestPage />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/signed-in" element={<SignedInPage />} />
+      <Route path="/" element={<RequireFinance><HomePage /></RequireFinance>} />
+      <Route path="/start" element={<RequireFinance><StartRequestPage /></RequireFinance>} />
       <Route path="/insurer/respond" element={<InsurerResponsePage />} />
       <Route path="/finance/compare" element={<ComparePage />} />
       <Route path="/insurer/binding" element={<BindingPage />} />

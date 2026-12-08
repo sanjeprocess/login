@@ -1,28 +1,31 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { MOCK } from '../api/mockApi';
-import { renderAt, signIn } from '../test/utils';
-import { StartRequestPage } from './StartRequestPage';
+import { currentLocation, renderApp, signInViaLogin } from '../test/utils';
 
-const start = () => renderAt('/start', '/start', <StartRequestPage />);
+/** Screen 1 signs in through /login: /start redirects there and comes back after sign-in. */
+const start = () => renderApp('/start');
+const signIn = async (user: Awaited<ReturnType<typeof start>>['user']) => {
+  await signInViaLogin(user, MOCK.financeUserCode);
+  await screen.findByRole('heading', { name: /start a cover request/i }, { timeout: 3000 });
+};
 
 describe('Start Request (Screen 1)', () => {
-  it('asks for a valid email before sending a code', async () => {
-    const { user } = start();
-    await user.click(screen.getByRole('button', { name: /send code/i }));
-    expect(screen.getByText('Enter your registered email')).toBeInTheDocument();
+  it('redirects to /login with next=/start when there is no finance session', async () => {
+    start();
+    await screen.findByRole('heading', { name: /^sign in$/i });
+    expect(currentLocation()).toBe(`/login?next=${encodeURIComponent('/start')}`);
   });
 
-  it('rejects a wrong sign-in code and counts attempts', async () => {
+  it('rejects a wrong /login code and counts attempts', async () => {
     const { user } = start();
-    await signIn(user, MOCK.financeEmail, '000000');
-    expect(await screen.findByText(/that code is not correct/i)).toBeInTheDocument();
-    expect(screen.getByText(/attempts remaining: 2 of 3/i)).toBeInTheDocument();
+    await signInViaLogin(user, MOCK.financeUserCode, { code: '000000' });
+    expect(await screen.findByText(/that code is not correct\. 2 attempts left\./i)).toBeInTheDocument();
   });
 
   it('shows an error summary when Continue is pressed with empty fields', async () => {
     const { user } = start();
-    await signIn(user, MOCK.financeEmail);
+    await signIn(user);
     await screen.findByRole('heading', { name: /start a cover request/i });
     await user.click(screen.getByRole('button', { name: /continue to vehicle/i }));
     const summary = await screen.findByRole('alert');
@@ -32,7 +35,7 @@ describe('Start Request (Screen 1)', () => {
 
   it('switches the ID label for company customers', async () => {
     const { user } = start();
-    await signIn(user, MOCK.financeEmail);
+    await signIn(user);
     await screen.findByRole('heading', { name: /start a cover request/i });
     await user.click(screen.getByRole('radio', { name: 'Company' }));
     expect(screen.getByLabelText(/business reg\. no/i)).toBeInTheDocument();
@@ -41,7 +44,7 @@ describe('Start Request (Screen 1)', () => {
 
   it('blocks a duplicate chassis number', async () => {
     const { user } = start();
-    await signIn(user, MOCK.financeEmail);
+    await signIn(user);
     await fillCustomer(user);
     await fillVehicle(user, MOCK.existingChassis);
     await user.click(screen.getByRole('button', { name: /continue to finance/i }));
@@ -50,7 +53,7 @@ describe('Start Request (Screen 1)', () => {
 
   it('submits a full request and shows the request number', async () => {
     const { user } = start();
-    await signIn(user, MOCK.financeEmail);
+    await signIn(user);
     await fillCustomer(user);
     await fillVehicle(user, 'NHP10-6789012');
     await user.click(screen.getByRole('button', { name: /continue to finance/i }));

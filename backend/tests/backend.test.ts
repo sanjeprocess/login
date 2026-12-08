@@ -367,9 +367,10 @@ describe('Motor Insurance Gateway backend', () => {
         .send({ email, code, purpose: 'finance_signin' });
 
       expect(verified.status).toBe(200);
+      // Logged, not swallowed; the card stays pending and the update is retried.
       await vi.waitFor(() => expect(warning).toHaveBeenCalledWith(
-        'WorkHub24 WF-02 OTP result update failed; continuing sign-in.',
-        expect.objectContaining({ result: 'Verified' })
+        'WF-02 result not recorded yet; retrying.',
+        expect.objectContaining({ result: 'Verified', error: 'test task update failure' })
       ));
     } finally {
       warning.mockRestore();

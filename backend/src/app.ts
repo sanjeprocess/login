@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { config } from './config.js';
 import { ApiError, errorResponse } from './errors.js';
 import { createAuthRoutes } from './routes/auth.js';
+import { createLoginRoutes } from './routes/login.js';
 import { createRequestsRoutes } from './routes/requests.js';
 import { createInsurerRoutes } from './routes/insurer.js';
 import { createFinanceRoutes } from './routes/finance.js';
@@ -15,24 +16,33 @@ import { HttpWorkHub24Client } from './wh24/httpClient.js';
 import { FakeWorkHub24Client } from './wh24/fakeClient.js';
 import type { WorkHub24Client } from './wh24/client.js';
 import { JsonOffersRepository, JsonOtpAttemptsRepository, type OffersRepository, type OtpAttemptsRepository } from './services/offersStore.js';
+import { JsonWf02PendingStore, Wf02ResultTracker, type Wf02PendingStore } from './services/wf02Results.js';
 
 const defaultUploadDirectory = fileURLToPath(new URL('../data/uploads/', import.meta.url));
+/** WF-02 sign-in cards still waiting for their result (backend/data/, gitignored). */
+export const defaultWf02PendingFile = fileURLToPath(new URL('../data/wf02-pending.json', import.meta.url));
 
 export function createApp({
   wh24Client,
   offersRepository,
   otpAttemptsRepository,
-  uploadDirectory = defaultUploadDirectory
+  uploadDirectory = defaultUploadDirectory,
+  wf02PendingStore,
+  wf02Results
 }: {
   wh24Client?: WorkHub24Client;
   offersRepository?: OffersRepository;
   otpAttemptsRepository?: OtpAttemptsRepository;
   uploadDirectory?: string;
+  /** Where waiting WF-02 cards are kept; in memory unless given (the server passes the JSON file). */
+  wf02PendingStore?: Wf02PendingStore;
+  wf02Results?: Wf02ResultTracker;
 } = {}) {
   const app = express();
   const resolvedClient = wh24Client ?? (config.WH24_MODE === 'http' ? new HttpWorkHub24Client() : new FakeWorkHub24Client());
   const resolvedOffersRepository = offersRepository ?? new JsonOffersRepository();
   const resolvedOtpAttemptsRepository = otpAttemptsRepository ?? new JsonOtpAttemptsRepository();
+  const resolvedWf02Results = wf02Results ?? new Wf02ResultTracker(resolvedClient, { store: wf02PendingStore });
 
   app.use(helmet());
   app.use(cors({ origin: config.CORS_ORIGIN.split(',').map((value) => value.trim()), credentials: true }));
@@ -40,7 +50,11 @@ export function createApp({
   app.use(express.urlencoded({ extended: true }));
   app.use('/uploads', express.static(uploadDirectory));
 
-  app.use('/api/auth', createAuthRoutes(resolvedClient));
+  // Both sign-ins record each WF-02 card's outcome through one tracker (index.ts sweeps it on start).
+  app.locals.wf02Results = resolvedWf02Results;
+  app.use('/api/auth', createAuthRoutes(resolvedClient, resolvedWf02Results));
+  // Front-door /login sign-in (User ID or mobile). Shares the session store with the email sign-in.
+  app.use('/api/auth', createLoginRoutes(resolvedClient, resolvedWf02Results));
   app.use('/api', createRequestsRoutes(resolvedClient));
   app.use('/api', createInsurerRoutes(resolvedClient, resolvedOffersRepository, uploadDirectory));
   app.use('/api', createFinanceRoutes(resolvedClient, resolvedOffersRepository, resolvedOtpAttemptsRepository));
@@ -68,4 +82,4 @@ export function createApp({
   return app;
 }
 
-export const app = createApp();
+export const app = createApp({ wf02PendingStore: new JsonWf02PendingStore(defaultWf02PendingFile) });

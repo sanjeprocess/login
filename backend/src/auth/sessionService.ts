@@ -2,17 +2,32 @@ import crypto from 'node:crypto';
 
 import type { SessionUser } from '../types.js';
 
-const sessionStore = new Map<string, { token: string; user: SessionUser; expiresAt: number; purpose?: string; requestNo?: string }>();
+export const SESSION_MS = 30 * 60 * 1000;
+
+/**
+ * One app-wide session per sign-in, whichever sign-in issued it (email link or /login).
+ * `requestNo` only records where an email sign-in happened: sessions are NOT tied to a request.
+ * Every screen route checks the request itself (services/requestAccess.ts).
+ */
+interface SessionRecord {
+  token: string;
+  user: SessionUser;
+  expiresAt: number;
+  purpose?: string;
+  requestNo?: string;
+}
+
+const sessionStore = new Map<string, SessionRecord>();
 
 export function issueSession({ user, purpose, requestNo }: { user: SessionUser; purpose?: string; requestNo?: string }) {
   const token = crypto.randomBytes(32).toString('hex');
-  const expiresAt = Date.now() + 30 * 60 * 1000;
+  const expiresAt = Date.now() + SESSION_MS;
 
   sessionStore.set(token, { token, user, expiresAt, purpose, requestNo });
-  return { token, expiresAt: new Date(expiresAt).toISOString() };
+  return { token, expiresAt: new Date(expiresAt).toISOString(), expiresInSeconds: SESSION_MS / 1000 };
 }
 
-export function verifySession(token: string, requestNo?: string) {
+export function verifySession(token: string): SessionRecord {
   const record = sessionStore.get(token);
   if (!record) {
     throw new Error('SESSION_EXPIRED');
@@ -21,16 +36,28 @@ export function verifySession(token: string, requestNo?: string) {
     sessionStore.delete(token);
     throw new Error('SESSION_EXPIRED');
   }
-  if (requestNo && record.requestNo && record.requestNo !== requestNo) {
-    throw new Error('NOT_AUTHORISED');
-  }
   return record;
 }
 
+export function bearerToken(header?: string): string {
+  if (!header) return '';
+  return header.replace(/^Bearer\s+/i, '');
+}
+
 export function getSessionFromAuthorization(header?: string) {
-  if (!header) return undefined;
-  const token = header.startsWith('Bearer ') ? header.slice(7) : header;
-  return sessionStore.get(token);
+  const token = bearerToken(header);
+  return token ? sessionStore.get(token) : undefined;
+}
+
+/** The live session for an Authorization header, or undefined (missing or expired). */
+export function activeSession(header?: string): SessionRecord | undefined {
+  const token = bearerToken(header);
+  if (!token) return undefined;
+  try {
+    return verifySession(token);
+  } catch {
+    return undefined;
+  }
 }
 
 export function clearSession(token: string) {

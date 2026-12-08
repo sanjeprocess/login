@@ -15,6 +15,8 @@ import {
   type Session,
   type StoredPackage,
   type VerifyCustomerOtpResult,
+  type LoginChallenge,
+  type LoginResult,
 } from './types';
 
 /**
@@ -26,6 +28,13 @@ export const MOCK = {
   customerCode: '654321',
   financeEmail: 'nadeesha.fernando@northgate.lk',
   insurerEmail: 'dilani.w@insurer-a.lk',
+  /** /login User IDs and mobiles (national, without the leading 0) */
+  financeUserCode: 'FU-01',
+  insurerUserCode: 'IU-01',
+  financeMobile: '771234567',
+  insurerMobile: '772345678',
+  /** A mobile registered in both the finance users and insurer users lists */
+  sharedMobile: '779999999',
   requestNo: 'MIG-2026-0148',
   notAuthorisedRequest: 'MIG-2026-0999',
   closedRequest: 'MIG-2026-0100',
@@ -53,8 +62,24 @@ const OTHER_OFFERS: Offer[] = [
   { insurer: 'Insurer C', source: 'api', packageRef: 'C-API-PRIME', packageName: 'Prime Motor', premium: 246500, taxes: 51765, total: 298265, sumInsured: 8500000, excess: 20000, standardCovers: 'Own damage, theft, third party liability, windscreen', optionalCovers: ['SRCC', 'Terrorism', 'Flood'], validUntil: '2026-11-30', remarks: 'Quoted automatically through the insurer API.' },
 ];
 
+interface MockLoginUser {
+  userCode: string;
+  name: string;
+  email: string;
+  role: 'finance' | 'insurer';
+  mobiles: string[];
+  partner?: string;
+  insurer?: string;
+}
+
+const LOGIN_USERS: MockLoginUser[] = [
+  { userCode: 'FU-01', name: 'Nadeesha Fernando', email: 'nadeesha.fernando@northgate.lk', role: 'finance', mobiles: ['771234567', '779999999'], partner: 'Northgate Finance PLC' },
+  { userCode: 'IU-01', name: 'Dilani Wickramasinghe', email: 'dilani.w@insurer-a.lk', role: 'insurer', mobiles: ['772345678', '779999999'], insurer: 'Insurer A' },
+];
+
 interface MockState {
   otpAttempts: Record<string, number>;
+  challenges: Record<string, { user: MockLoginUser; attemptsLeft: number }>;
   insurerSubmission?: InsurerResponseView['submission'];
   compareStatus: CompareView['status'];
   selected?: CompareView['selected'];
@@ -65,7 +90,7 @@ interface MockState {
 }
 
 function freshState(): MockState {
-  return { otpAttempts: {}, compareStatus: 'awaiting_selection', customerAttempts: 3, requests: 148 };
+  return { otpAttempts: {}, challenges: {}, compareStatus: 'awaiting_selection', customerAttempts: 3, requests: 148 };
 }
 
 export class MockApi implements GatewayApi {
@@ -117,9 +142,52 @@ export class MockApi implements GatewayApi {
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     const user =
       p.purpose === 'finance_signin'
-        ? { name: 'Nadeesha Fernando', email, role: 'finance' as const, partner: 'FP-01' }
-        : { name: 'Dilani Wickramasinghe', email, role: 'insurer' as const, insurer: 'Insurer A', department: 'Underwriting' };
+        ? { name: 'Nadeesha Fernando', email, role: 'finance' as const, userCode: MOCK.financeUserCode, partner: 'FP-01' }
+        : { name: 'Dilani Wickramasinghe', email, role: 'insurer' as const, userCode: MOCK.insurerUserCode, insurer: 'Insurer A', department: 'Underwriting' };
     return this.wait({ token: `mock-${p.purpose}-${Date.now()}`, user, expiresAt });
+  }
+
+  /** Same rules as the backend: next /insurer... -> insurer users, other next -> finance users, none -> both. */
+  async loginRequestOtp(p: { mode: 'emp' | 'phone'; value: string; next?: string }): Promise<LoginChallenge> {
+    const roles = p.next === undefined ? ['finance', 'insurer'] : /^\/insurer(?:[/?#]|$)/.test(p.next) ? ['insurer'] : ['finance'];
+    const wanted = p.mode === 'emp' ? p.value.trim().toUpperCase() : p.value.replace(/\D/g, '').replace(/^94/, '').replace(/^0/, '');
+    const found = LOGIN_USERS.filter((u) => roles.includes(u.role) && (p.mode === 'emp' ? u.userCode === wanted : u.mobiles.includes(wanted)));
+    if (!found.length) {
+      return this.fail(new ApiError('NOT_FOUND', p.mode === 'phone'
+        ? 'This mobile number is not registered. Please contact HR or IT Support.'
+        : 'This User ID is not registered. Please contact HR or IT Support.'));
+    }
+    if (found.length > 1) {
+      return this.fail(new ApiError('AMBIGUOUS', 'This number is registered more than once. Sign in with your User ID instead.'));
+    }
+    const user = found[0];
+    const challengeId = `mock-challenge-${Object.keys(this.s.challenges).length + 1}`;
+    this.s.challenges[challengeId] = { user, attemptsLeft: 3 };
+    return this.wait({ challengeId, userCode: user.userCode, fullName: user.name, maskedPhone: `+94 •• ••• ${user.mobiles[0].slice(-4)}`, expiresInSeconds: 300 });
+  }
+
+  async loginVerifyOtp(p: { challengeId: string; code: string }): Promise<LoginResult> {
+    const challenge = this.s.challenges[p.challengeId];
+    if (!challenge) return this.fail(new ApiError('OTP_EXPIRED', 'This code has expired. Please request a new code.'));
+    if (challenge.attemptsLeft <= 0) return this.fail(new ApiError('OTP_LOCKED', 'Too many incorrect attempts. Please request a new code.', { attemptsLeft: 0 }));
+    if (p.code !== MOCK.signInCode) {
+      challenge.attemptsLeft -= 1;
+      return this.fail(challenge.attemptsLeft > 0
+        ? new ApiError('OTP_INCORRECT', 'That code is not correct.', { attemptsLeft: challenge.attemptsLeft })
+        : new ApiError('OTP_LOCKED', 'Too many incorrect attempts. Please request a new code.', { attemptsLeft: 0 }));
+    }
+    delete this.s.challenges[p.challengeId];
+    const u = challenge.user;
+    return this.wait({
+      token: `mock-login-${u.role}-${Date.now()}`,
+      expiresInSeconds: 1800,
+      expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+      user: { userCode: u.userCode, fullName: u.name, role: u.role, name: u.name, email: u.email, partner: u.partner, insurer: u.insurer },
+    });
+  }
+
+  async logout() {
+    await this.wait(null);
   }
 
   async checkChassis(token: string, chassisNo: string) {

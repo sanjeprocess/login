@@ -28,7 +28,7 @@ export async function loadFinanceUser(client: WorkHub24Client): Promise<{ user: 
   }
   return {
     user: {
-      role: 'finance', name: String(row.name ?? ''), email: String(row.email ?? ''),
+      role: 'finance', name: String(row.name ?? ''), email: String(row.email ?? ''), userCode: String(row.userCode ?? ''),
       partner: await financePartnerName(client, String(row.partnerCode ?? ''))
     },
     customerMobile: `+94${national}`

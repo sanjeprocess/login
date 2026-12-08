@@ -8,14 +8,14 @@ import { OtpGate } from '../components/OtpGate';
 import { Actions, Button, Callout, Card, DefList, ErrorSummary, Guide, Loading, NextSteps, SecTitle, TextAreaField, TextField } from '../components/ui';
 import { focusSummary, useForm, type Rule } from '../lib/form';
 import { formatAmountInput, longDate, money } from '../lib/format';
-import { sessionKey, useSession } from '../lib/session';
+import { useSession } from '../lib/session';
 import { useLoad } from '../lib/useLoad';
 import { parseAmount, todayIso, V } from '../lib/validators';
 
 export function PaymentPage() {
   const [params] = useSearchParams();
   const requestNo = params.get('req') || '';
-  const { session, setSession, expired } = useSession(sessionKey('payment', requestNo));
+  const { session, setSession, expired } = useSession('insurer');
   if (!requestNo) return <LinkError code="LINK_INVALID" />;
   if (!session) return <OtpGate purpose="insurer_signin" requestNo={requestNo} screen="payment"onVerified={setSession} sessionEnded={expired} context={`Request ${requestNo}`} />;
   return <Payment requestNo={requestNo} session={session} onSessionEnd={() => setSession(null)} />;

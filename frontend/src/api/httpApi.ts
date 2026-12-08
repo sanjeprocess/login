@@ -7,6 +7,8 @@ import {
   type GatewayApi,
   type InsurerResponseInput,
   type InsurerResponseView,
+  type LoginChallenge,
+  type LoginResult,
   type PaymentInput,
   type PaymentView,
   type Purpose,
@@ -41,7 +43,9 @@ export class HttpApi implements GatewayApi {
     if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const e = (data && data.error) || {};
+      // Screens' routes answer { error: { code, message } }; the /login routes use the page's
+      // own shape, { code, message, attemptsLeft }.
+      const e = (data && data.error) || (data && typeof data.code === 'string' ? data : {});
       const code = (e.code as ApiErrorCode) || (res.status === 401 ? 'SESSION_EXPIRED' : 'UNKNOWN');
       throw new ApiError(code, e.message, { fields: e.fields, attemptsLeft: e.attemptsLeft });
     }
@@ -57,6 +61,16 @@ export class HttpApi implements GatewayApi {
   }
   verifyOtp(p: { email: string; code: string; purpose: Purpose; requestNo?: string; screen?: SignInScreen }) {
     return this.call<Session>('POST', '/auth/otp/verify', { body: p });
+  }
+
+  loginRequestOtp(p: { mode: 'emp' | 'phone'; value: string; next?: string }) {
+    return this.call<LoginChallenge>('POST', '/auth/request-otp', { body: p });
+  }
+  loginVerifyOtp(p: { challengeId: string; code: string }) {
+    return this.call<LoginResult>('POST', '/auth/verify-otp', { body: p });
+  }
+  async logout(token: string) {
+    await this.call<{ ok: boolean }>('POST', '/auth/logout', { token });
   }
 
   checkChassis(token: string, chassisNo: string) {

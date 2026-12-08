@@ -8,7 +8,7 @@ import { OtpGate } from '../components/OtpGate';
 import { Actions, Button, Callout, Card, Chips, DefList, ErrorSummary, GroupHead, Guide, Loading, NextSteps, SecTitle, SelectField, TextAreaField, TextField } from '../components/ui';
 import { focusSummary, useForm, type Rule } from '../lib/form';
 import { dateTime, formatAmountInput, longDate, money } from '../lib/format';
-import { sessionKey, useSession } from '../lib/session';
+import { useSession } from '../lib/session';
 import { useLoad } from '../lib/useLoad';
 import { parseAmount, V } from '../lib/validators';
 import { OPTIONAL_COVERS } from './StartRequestPage';
@@ -41,7 +41,7 @@ export function RequestCard({ r, note = true }: { r: RequestSummary; note?: bool
 export function InsurerResponsePage() {
   const [params] = useSearchParams();
   const requestNo = params.get('req') || '';
-  const { session, setSession, expired } = useSession(sessionKey('insurer-response', requestNo));
+  const { session, setSession, expired } = useSession('insurer');
   if (!requestNo) return <LinkError code="LINK_INVALID" />;
   if (!session) return <OtpGate purpose="insurer_signin" requestNo={requestNo} screen="response"onVerified={setSession} sessionEnded={expired} context={`Request ${requestNo}`} />;
   return <InsurerResponse requestNo={requestNo} session={session} onSessionEnd={() => setSession(null)} />;

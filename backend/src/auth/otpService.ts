@@ -85,3 +85,8 @@ export function takeOtpWorkHubCardId(email: string, purpose: string, requestNo?:
   record.workHubCardId = undefined;
   return cardId;
 }
+
+/** Tests: forget every email sign-in code (module state is shared by the apps a test file creates). */
+export function clearOtpStore(): void {
+  otpStore.clear();
+}

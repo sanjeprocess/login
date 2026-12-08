@@ -6,7 +6,6 @@ import { ApiError } from '../errors.js';
 import {
   createOtp,
   getOtpState,
-  OTP_WINDOW_MS,
   setOtpWorkHubCardId,
   takeOtpWorkHubCardId,
   verifyOtp
@@ -14,11 +13,11 @@ import {
 import { issueSession } from '../auth/sessionService.js';
 import { getItemByRequestNo } from '../services/requestService.js';
 import { requireOpenTask } from '../services/taskAccess.js';
-import { financePartnerName } from '../services/partners.js';
-import { MAX_TASK_WAIT_MS, type WorkHub24Client } from '../wh24/client.js';
-import { formatSmsMobile } from '../wh24/mobileFormat.js';
-
-const OTP_TASK_NAME = 'Awaiting Verification';
+import { requireLinkedToRequest } from '../services/requestAccess.js';
+import { createSignInCodeCard } from '../services/signInCodes.js';
+import type { Wf02ResultTracker } from '../services/wf02Results.js';
+import { findActiveUserRow, sessionUserOf, toDirectoryUser, type DirectoryUser } from '../services/users.js';
+import type { WorkHub24Client } from '../wh24/client.js';
 
 // Which linked screen the sign-in is for. Screen 2 ("response") and Screen 4 ("binding")
 // both use insurer_signin, so the screen decides which WF-01 task must be open.
@@ -69,135 +68,19 @@ async function requireSignInTask(
   await requireOpenTask(client, card, signInTaskName(card.fields, purpose, screen));
 }
 
-/**
- * Is the signed-in insurer the one this request is with? Never reads selectedInsurers (F1): the
- * API does not return table rows.
- * - currentInsurer (G4, a name) when filled;
- * - otherwise currentInsurerEmail (G5), mapped to an insurer through the insurers view (contactEmail);
- * - on Screen 4 (binding) and payment, also the selected insurer (I2), as a safety net in case the
- *   current* fields are not filled (only the selected insurer may bind).
- */
-async function isLinkedInsurer(
-  client: WorkHub24Client,
-  fields: Record<string, unknown>,
-  insurer: { insurer: string; insurerCode?: string },
-  screen: SignInScreen
-): Promise<boolean> {
-  const matches = (value: string) => Boolean(value) &&
-    (value === insurer.insurer || (Boolean(insurer.insurerCode) && value === insurer.insurerCode));
-
-  // Payment is closed to insurers; letting I2 through there shows "request closed", not "not linked".
-  if ((screen === 'binding' || screen === 'payment') && matches(String(fields.I2 ?? '').trim())) return true;
-
-  const currentName = String(fields.G4 ?? '').trim();
-  if (currentName) return matches(currentName);
-
-  const currentEmail = String(fields.G5 ?? '').trim().toLowerCase();
-  if (!currentEmail) return false;
-  const rows = await client.queryDatastore('ds_insurer', {});
-  const row = rows.find((candidate) => String(candidate.contactEmail ?? '').trim().toLowerCase() === currentEmail);
-  if (!row) return false;
-  return matches(String(row.name ?? '')) || matches(String(row.insurerCode ?? ''));
-}
-
-async function resolveUserByEmail(client: WorkHub24Client, email: string, purpose: 'finance_signin' | 'insurer_signin') {
-  const normalized = email.toLowerCase();
-  if (purpose === 'finance_signin') {
-    const rows = await client.queryDatastore('ds_finance_user', {});
-    const matches = rows.filter((row) =>
-      row.active === 'Yes' && String(row.email ?? '').toLowerCase() === normalized
-    );
-    if (matches.length > 1) {
-      console.warn('Multiple active finance user rows matched an email; using the first row.', { count: matches.length });
-    }
-    const row = matches[0];
-    if (!row) return null;
-    return {
-      role: 'finance' as const,
-      name: String(row.name ?? ''),
-      email: String(row.email ?? ''),
-      // Partner NAME, as WF-01 A4 (dynamic dropdown) stores and compares it.
-      partner: await financePartnerName(client, String(row.partnerCode ?? '')),
-      mobile: String(row.mobile ?? '')
-    };
-  }
-
-  // Insurer users view keys (probed): iD, userCode, name, email, mobile, insurerCode, active.
-  const rows = await client.queryDatastore('ds_insurer_user', {});
-  const matches = rows.filter((row) =>
-    row.active === 'Yes' && String(row.email ?? '').toLowerCase() === normalized
-  );
-  if (matches.length > 1) {
-    console.warn('Multiple active insurer user rows matched an email; using the first row.', { count: matches.length });
-  }
-  const row = matches[0];
-  if (!row) return null;
-  const insurerCode = String(row.insurerCode ?? '');
-  // Requests, offers and packages identify the insurer by name; the insurers view
-  // (iD, insurerCode, name, connectionType, contactEmail, apiUrl, active) maps code -> name.
-  const insurers = await client.queryDatastore('ds_insurer', {});
-  const insurerRow = insurers.find((candidate) => String(candidate.insurerCode ?? '') === insurerCode);
-  if (!insurerRow) {
-    console.warn('Insurer user has an insurerCode with no row in the insurers view.', { insurerCode });
-  }
-  return {
-    role: 'insurer' as const,
-    name: String(row.name ?? ''),
-    email: String(row.email ?? ''),
-    insurer: String(insurerRow?.name ?? '') || insurerCode,
-    insurerCode,
-    mobile: String(row.mobile ?? '')
-  };
-}
-
-function maskMobile(mobile: string) {
-  const digits = mobile.replace(/\D/g, '');
-  if (digits.length < 4) return mobile;
-  return `●●● ●●● ${digits.slice(-4)}`;
-}
-
-async function updateWf02OtpResult(client: WorkHub24Client, cardId: string, result: 'Verified' | 'Failed' | 'Expired') {
-  // The WF-02 card was created moments ago; "Awaiting Verification" opens only once WH24 has
-  // finished "Send OTP Code", so this is the one lookup allowed to wait for its task.
-  await client.updateAndCompleteTaskForWorkflow('WF-02', cardId, OTP_TASK_NAME, { oTPResult: result }, {
-    waitForTaskMs: MAX_TASK_WAIT_MS
-  });
-}
-
-async function updateWf02OtpResultBestEffort(
-  client: WorkHub24Client,
-  cardId: string,
-  result: 'Verified' | 'Failed' | 'Expired'
-): Promise<void> {
-  try {
-    await updateWf02OtpResult(client, cardId, result);
-  } catch (error) {
-    console.warn('WorkHub24 WF-02 OTP result update failed; continuing sign-in.', {
-      cardId,
-      result,
-      error: error instanceof Error ? error.message : String(error)
-    });
-  }
-}
-
-function scheduleOtpExpiry(
+/** Active user for an email in the finance users or insurer users view (by purpose), or null. */
+async function resolveUserByEmail(
   client: WorkHub24Client,
   email: string,
-  purpose: string,
-  requestNo: string | undefined,
-  cardId: string,
-  expiresAt: number
-): void {
-  const timer = setTimeout(() => {
-    const state = getOtpState(email, purpose, requestNo);
-    if (!state || state.workHubCardId !== cardId || state.expiresAt > Date.now()) return;
-    const pendingCardId = takeOtpWorkHubCardId(email, purpose, requestNo);
-    if (pendingCardId) void updateWf02OtpResultBestEffort(client, pendingCardId, 'Expired');
-  }, Math.max(0, expiresAt - Date.now()));
-  timer.unref();
+  purpose: 'finance_signin' | 'insurer_signin'
+): Promise<DirectoryUser | null> {
+  const normalized = email.toLowerCase();
+  const view = purpose === 'finance_signin' ? 'ds_finance_user' : 'ds_insurer_user';
+  const row = await findActiveUserRow(client, view, (candidate) => String(candidate.email ?? '').toLowerCase() === normalized, 'email');
+  return row ? toDirectoryUser(client, view, row) : null;
 }
 
-export function createAuthRoutes(wh24Client: WorkHub24Client) {
+export function createAuthRoutes(wh24Client: WorkHub24Client, wf02Results: Wf02ResultTracker) {
   const router = express.Router();
   const limiter = rateLimit({
     windowMs: 60 * 1000,
@@ -224,46 +107,28 @@ export function createAuthRoutes(wh24Client: WorkHub24Client) {
         if (!requestItem) {
           throw new ApiError('LINK_INVALID', 'Request link is invalid.');
         }
+        // The same request check every screen route runs (services/requestAccess.ts).
         const linkedUser = await resolveUserByEmail(wh24Client, body.email, body.purpose);
-        const requestFields = requestItem.fields;
-        const linkedByFinance = linkedUser?.role === 'finance' && String(requestFields.A4 ?? '') === linkedUser.partner;
-        const linkedByInsurer = linkedUser?.role === 'insurer' &&
-          await isLinkedInsurer(wh24Client, requestFields, linkedUser, body.screen);
-        if (body.purpose === 'finance_signin' && !linkedByFinance) {
-          throw new ApiError('NOT_AUTHORISED', 'Finance user is not linked to this request.');
+        if (!linkedUser) {
+          throw new ApiError('NOT_AUTHORISED', body.purpose === 'finance_signin'
+            ? 'Finance user is not linked to this request.'
+            : 'Insurer is not linked to this request.');
         }
-        if (body.purpose === 'insurer_signin' && !linkedByInsurer) {
-          throw new ApiError('NOT_AUTHORISED', 'Insurer is not linked to this request.');
-        }
+        await requireLinkedToRequest(wh24Client, requestItem, linkedUser, body.screen);
         await requireSignInTask(wh24Client, requestItem, body.purpose, body.screen);
       }
 
       const user = await resolveUserByEmail(wh24Client, body.email, body.purpose);
       if (user) {
         const oldCardId = takeOtpWorkHubCardId(user.email, body.purpose, body.requestNo);
-        if (oldCardId) await updateWf02OtpResultBestEffort(wh24Client, oldCardId, 'Expired');
+        // A resend replaces the previous code: its WF-02 card ends as Expired.
+        if (oldCardId) void wf02Results.resolve(oldCardId, 'Expired');
 
         const code = createOtp({ email: user.email, purpose: body.purpose, requestNo: body.requestNo });
-        const maskedMobile = maskMobile(user.mobile);
-        const wh24Purpose = body.purpose === 'finance_signin' ? 'Finance User Sign-in' : 'Insurer Sign-in';
-        const created = await wh24Client.createItem('WF-02', {
-          receipentEmail: user.email,
-          oTPMobile: formatSmsMobile(user.mobile),
-          mobile: maskedMobile,
-          oTPCode: code,
-          purpose: wh24Purpose,
-          requestRef: body.requestNo ?? '',
-          sentAt: new Date().toISOString(),
-          title: `OTP · ${wh24Purpose} · ${maskedMobile}`
-        });
-        console.info('WF-02 card created', { id: created.itemId, purpose: body.purpose });
-        if (!created.title?.trim()) {
-          console.warn('WorkHub24 created a WF-02 card without a title.', { itemId: created.itemId });
-        }
-        const expiresAt = setOtpWorkHubCardId(user.email, body.purpose, body.requestNo, created.itemId);
-        if (expiresAt !== undefined) {
-          scheduleOtpExpiry(wh24Client, user.email, body.purpose, body.requestNo, created.itemId, expiresAt);
-        }
+        const cardId = await createSignInCodeCard(wh24Client, user, code, body.requestNo ?? '');
+        const expiresAt = setOtpWorkHubCardId(user.email, body.purpose, body.requestNo, cardId);
+        // The tracker marks the card Expired if the code is never used (timer, plus a sweep on start).
+        await wf02Results.track(cardId, expiresAt ?? Date.now());
       } else {
         // Still answers 200 so emails can't be tested, but say why no SMS will arrive.
         const view = body.purpose === 'finance_signin' ? 'finance users' : 'insurer users';
@@ -295,7 +160,7 @@ export function createAuthRoutes(wh24Client: WorkHub24Client) {
         const cardId = takeOtpWorkHubCardId(body.email, body.purpose, body.requestNo) ?? previousOtpCardId;
         if (cardId) {
           const result = otpResult.ok ? 'Verified' : otpResult.expired ? 'Expired' : 'Failed';
-          void updateWf02OtpResultBestEffort(wh24Client, cardId, result);
+          void wf02Results.resolve(cardId, result);
         }
       }
       if (!otpResult.ok) {
@@ -313,7 +178,10 @@ export function createAuthRoutes(wh24Client: WorkHub24Client) {
         throw new ApiError('NOT_AUTHORISED', 'User is not recognised.');
       }
 
-      const session = issueSession({ user: { name: user.name, email: user.email, role: user.role, ...(user.role === 'finance' ? { partner: user.partner } : { insurer: user.insurer, insurerCode: user.insurerCode }), }, purpose: body.purpose, requestNo: body.requestNo });
+      // Same session as /login issues: one app-wide session for every screen. Request checks
+      // run on each screen route, not through the session.
+      const sessionUser = sessionUserOf(user);
+      const session = issueSession({ user: sessionUser, purpose: body.purpose, requestNo: body.requestNo });
 
       return res.status(200).json({
         token: session.token,
@@ -322,6 +190,7 @@ export function createAuthRoutes(wh24Client: WorkHub24Client) {
           name: user.name,
           email: user.email,
           role: user.role,
+          userCode: user.userCode,
           ...(user.role === 'finance' ? { partner: user.partner } : { insurer: user.insurer })
         }
       });
