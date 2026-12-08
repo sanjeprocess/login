@@ -95,8 +95,8 @@ function signInPurpose(role: DirectoryUser['role']) {
   return role === 'finance' ? 'finance_signin' : role === 'asib' ? 'asib_signin' : 'insurer_signin';
 }
 
-function roleFields(user: { role: DirectoryUser['role']; partner?: string; branch?: string; insurer?: string; department?: string; team?: string }) {
-  if (user.role === 'finance') return { partner: user.partner, branch: user.branch };
+function roleFields(user: { role: DirectoryUser['role']; partner?: string; branch?: string; epfNo?: string; access?: DirectoryUser['access']; insurer?: string; department?: string; team?: string }) {
+  if (user.role === 'finance') return { partner: user.partner, branch: user.branch, epfNo: user.epfNo, access: user.access ?? 'Branch' };
   if (user.role === 'insurer') return { insurer: user.insurer };
   return { team: user.team ?? user.department };
 }

@@ -58,7 +58,7 @@ describe('Motor Insurance Gateway backend', () => {
     const repository = new JsonOffersRepository(path);
     const offer = {
       requestNo: 'MIG-2026-0148',
-      insurer: 'Insurer A',
+      insurer: 'Fairfirst Insurance',
       packageRef: 'A-COMP-STD',
       premium: 238000,
       taxes: 49980,
@@ -117,7 +117,7 @@ describe('Motor Insurance Gateway backend', () => {
     const client = new FakeWorkHub24Client();
     const offers = new MemoryOffersRepository();
     await offers.replace('MIG-2026-0148', [{
-      requestNo: 'MIG-2026-0148', insurer: 'Insurer A', packageRef: 'A-COMP-PLUS',
+      requestNo: 'MIG-2026-0148', insurer: 'Fairfirst Insurance', packageRef: 'A-COMP-PLUS',
       respondedBy: 'dilani.w@insurer-a.lk', respondedAt: '2026-11-10T00:00:00.000Z'
     }]);
     const app = createTestApp(client, offers);
@@ -255,7 +255,7 @@ describe('Motor Insurance Gateway backend', () => {
 
     expect(verified.status).toBe(200);
     // WF-01 financePartner is a dropdown of partner names, so the session carries the name.
-    expect(verified.body.user.partner).toBe('Northgate Finance PLC');
+    expect(verified.body.user.partner).toBe('Bank of Ceylon');
     await vi.waitFor(() => {
       expect(otpCard.fields.oTPResult).toBe('Verified');
       expect(client.completedTasks).toContainEqual({ cardId: otpCard.itemId, taskName: 'Awaiting Verification' });
@@ -405,9 +405,9 @@ describe('Motor Insurance Gateway backend', () => {
     });
 
     // currentInsurer filled: it decides, even when the email would match.
-    await client.updateFields('wf-01-0148', { G4: 'Insurer B', G5: 'quotes@insurer-a.lk' });
+    await client.updateFields('wf-01-0148', { G4: 'Orient Insurance', G5: 'quotes@insurer-a.lk' });
     expect((await send()).body.error?.code).toBe('NOT_AUTHORISED');
-    await client.updateFields('wf-01-0148', { G4: 'Insurer A' });
+    await client.updateFields('wf-01-0148', { G4: 'Fairfirst Insurance' });
     expect((await send()).status).toBe(200);
 
     // currentInsurer empty: currentInsurerEmail is matched to contactEmail in the insurers view.
@@ -419,7 +419,7 @@ describe('Motor Insurance Gateway backend', () => {
     expect((await send()).body.error?.code).toBe('NOT_AUTHORISED');
 
     // selectedInsurers rows are never read.
-    await client.updateFields('wf-01-0148', { F1: [{ insurer: 'Insurer A' }], I2: 'Insurer A' });
+    await client.updateFields('wf-01-0148', { F1: [{ insurer: 'Fairfirst Insurance' }], I2: 'Fairfirst Insurance' });
     expect((await send()).body.error?.code).toBe('NOT_AUTHORISED');
   });
 
@@ -428,7 +428,7 @@ describe('Motor Insurance Gateway backend', () => {
     const app = createTestApp(client);
     const wf02Count = () => Array.from((client as any).items.values()).filter((item: any) => item.workflow === 'WF-02').length;
     // Safety net: with the current-insurer fields empty, the selected insurer (I2) can still sign in on Screen 4.
-    await client.updateFields('wf-01-0148', { G4: '', G5: '', I2: 'Insurer A' });
+    await client.updateFields('wf-01-0148', { G4: '', G5: '', I2: 'Fairfirst Insurance' });
     client.setOpenTask('wf-01-0148', 'Awaiting Policy Upload');
     const send = (screen?: string) => request(app).post('/api/auth/otp/request').send({
       email: 'dilani.w@insurer-a.lk', purpose: 'insurer_signin', requestNo: 'MIG-2026-0148', ...(screen ? { screen } : {})
@@ -564,7 +564,7 @@ describe('Motor Insurance Gateway backend', () => {
     });
     expect(offers.body.offers.some((offer: any) => offer.packageRef === 'C-API-PRIME' && offer.source === 'api')).toBe(true);
 
-    const selected = await request(app).post('/api/legacy/finance/requests/MIG-2026-0148/select').set('Authorization', `Bearer ${financeToken}`).send({ insurer: 'Insurer A', packageRef: 'A-COMP-STD' });
+    const selected = await request(app).post('/api/legacy/finance/requests/MIG-2026-0148/select').set('Authorization', `Bearer ${financeToken}`).send({ insurer: 'Fairfirst Insurance', packageRef: 'A-COMP-STD' });
     expect(selected.status).toBe(200);
     expect(client.completedTasks.at(-1)?.taskName).toBe('Awaiting Package Selection');
     const selectedCard = await client.getItem('wf-01-0148');
@@ -613,7 +613,7 @@ describe('Motor Insurance Gateway backend', () => {
 
     // Screen 3 select -> customer code entry
     const select = await request(app).post('/api/legacy/finance/requests/MIG-2026-0148/select')
-      .set('Authorization', `Bearer ${financeToken}`).send({ insurer: 'Insurer A', packageRef: 'A-COMP-STD' });
+      .set('Authorization', `Bearer ${financeToken}`).send({ insurer: 'Fairfirst Insurance', packageRef: 'A-COMP-STD' });
     expect(select.status).toBe(200);
     const gap2 = await offers();
     expect(gap2.body.error).toMatchObject({ code: 'PENDING', message: expect.stringMatching(/sending the code/i) });
@@ -640,7 +640,7 @@ describe('Motor Insurance Gateway backend', () => {
     const app = createTestApp(client);
     const insurerToken = await loginAsInsurer(app, client);
     const binding = () => request(app).get('/api/legacy/insurer/requests/MIG-2026-0148/binding').set('Authorization', `Bearer ${insurerToken}`);
-    await client.updateFields('wf-01-0148', { I2: 'Insurer A' });
+    await client.updateFields('wf-01-0148', { I2: 'Fairfirst Insurance' });
     client.setOpenTask('wf-01-0148', 'Awaiting OTP Verification');
 
     // Customer has not confirmed yet: Screen 4 is not open yet, not "already submitted".
@@ -687,7 +687,7 @@ describe('Motor Insurance Gateway backend', () => {
     const [storedOffer] = await offers.get('MIG-2026-0148');
     expect(storedOffer).toMatchObject({
       requestNo: 'MIG-2026-0148',
-      insurer: 'Insurer A',
+      insurer: 'Fairfirst Insurance',
       packageRef: 'A-COMP-STD',
       premium: 238000,
       taxes: 49980,
@@ -706,7 +706,7 @@ describe('Motor Insurance Gateway backend', () => {
     const view = await request(app)
       .get('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`);
-    // Only Insurer A's (INS-A) packages; Insurer B's B-COMP-01 is not listed.
+    // Only Fairfirst Insurance's (INS-A) packages; Orient Insurance's B-COMP-01 is not listed.
     expect(view.body.recommended.map((pkg: any) => pkg.packageRef).sort()).toEqual(['A-COMP-PLUS', 'A-COMP-STD']);
 
     const none = await request(app)
@@ -748,7 +748,7 @@ describe('Motor Insurance Gateway backend', () => {
     expect(compare.status).toBe(200);
     const webform = compare.body.offers.filter((offer: any) => offer.source === 'webform');
     expect(webform.map((offer: any) => offer.packageRef).sort()).toEqual(['A-COMP-PLUS', 'A-COMP-STD']);
-    expect(webform.find((offer: any) => offer.packageRef === 'A-COMP-STD')).toMatchObject({ total: 287980, insurer: 'Insurer A' });
+    expect(webform.find((offer: any) => offer.packageRef === 'A-COMP-STD')).toMatchObject({ total: 287980, insurer: 'Fairfirst Insurance' });
   });
 
   it('writes new-package details before completing the insurer response task', async () => {
@@ -778,7 +778,7 @@ describe('Motor Insurance Gateway backend', () => {
 
     expect(submitted.status).toBe(204);
     const card = await client.getItem('wf-01-0148');
-    expect(card.fields.G7).toBe('Insurer A');
+    expect(card.fields.G7).toBe('Fairfirst Insurance');
     expect(card.fields.G8).toBe('INS-A-NEW-MIG-2026-0148');
     expect(card.fields.G9).toBe('Custom Comprehensive');
     expect(card.fields.G10).toBe('Motor car');
@@ -805,13 +805,13 @@ describe('Motor Insurance Gateway backend', () => {
       finance: { facilityType: 'Lease', referenceNo: 'R', amount: 1, tenureMonths: 12 },
       cover: { coverType: 'Comprehensive', sumInsured: 1, optionalCovers: ['SRCC', 'Flood'], policyStartDate: '2026-12-01' },
       consent: true
-    }, { partner: 'Northgate Finance PLC', name: 'F', email: 'f@example.com' });
+    }, { partner: 'Bank of Ceylon', name: 'F', email: 'f@example.com' });
 
     expect(fields.A2).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/);
     expect(formatWh24DateTime(new Date('2026-11-11T11:33:33Z'))).toBe('2026-11-11T11:33:33.000000');
     expect(formatWh24DateTime(new Date('2026-11-11T11:33:33Z'), 'isoZ')).toBe('2026-11-11T11:33:33.000Z');
     expect(fields.E3).toBe('SRCC, Flood');
-    expect(fields.A4).toBe('Northgate Finance PLC');
+    expect(fields.A4).toBe('Bank of Ceylon');
   });
 
   it('writes the signed-in insurer code with a new package once its key is mapped', async () => {
@@ -873,7 +873,7 @@ describe('Motor Insurance Gateway backend', () => {
             iD: 99,
             packageRef: 'INS-A-NEW-MIG-2026-0148',
             insurerCode: 'INS-A',
-            insurerName: 'Insurer A',
+            insurerName: 'Fairfirst Insurance',
             name: 'Delayed Package',
             premiumRate: '2.8',
             taxRate: '10.5',
@@ -939,7 +939,7 @@ describe('Motor Insurance Gateway backend', () => {
       const selected = await request(app)
         .post('/api/legacy/finance/requests/MIG-2026-0148/select')
         .set('Authorization', `Bearer ${financeToken}`)
-        .send({ insurer: 'Insurer C', packageRef: 'C-API-PRIME' });
+        .send({ insurer: 'HNB General Insurance', packageRef: 'C-API-PRIME' });
 
       expect(selected.status).toBe(500);
       expect(selected.body.error.message).toMatch(/could not complete this step/i);
@@ -963,7 +963,7 @@ describe('Motor Insurance Gateway backend', () => {
     const selected = await request(app)
       .post('/api/legacy/finance/requests/MIG-2026-0148/select')
       .set('Authorization', `Bearer ${financeToken}`)
-      .send({ insurer: 'Insurer C', packageRef: 'C-API-PRIME' });
+      .send({ insurer: 'HNB General Insurance', packageRef: 'C-API-PRIME' });
     expect(selected.status).toBe(200);
     expect((await client.getItem('wf-01-0148')).fields.A3).toBe(REQUEST_STATUS.awaitingConsent);
     const originalOtp = String((await client.getItem('wf-01-0148')).fields.I6);
@@ -1003,7 +1003,7 @@ describe('Motor Insurance Gateway backend', () => {
     const client = new FakeWorkHub24Client();
     const app = createTestApp(client);
     const insurerToken = await loginAsInsurer(app, client);
-    await client.updateFields('wf-01-0148', { A3: REQUEST_STATUS.awaitingPolicy, I2: 'Insurer A' });
+    await client.updateFields('wf-01-0148', { A3: REQUEST_STATUS.awaitingPolicy, I2: 'Fairfirst Insurance' });
     client.setOpenTask('wf-01-0148', 'Awaiting Policy Upload');
 
     const getBinding = await request(app).get('/api/legacy/insurer/requests/MIG-2026-0148/binding').set('Authorization', `Bearer ${insurerToken}`);

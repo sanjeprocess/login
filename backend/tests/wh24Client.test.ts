@@ -31,7 +31,7 @@ describe('HttpWorkHub24Client task completion', () => {
     vi.stubGlobal('fetch', fetchMock);
     const client = new HttpWorkHub24Client();
 
-    await client.updateAndCompleteTask(42, 'Awaiting Package Selection', () => ({ I2: 'Insurer A' }));
+    await client.updateAndCompleteTask(42, 'Awaiting Package Selection', () => ({ I2: 'Fairfirst Insurance' }));
 
     expect(calls.map(({ url }) => new URL(url).pathname)).toEqual([
       '/api/auth/token',
@@ -44,7 +44,7 @@ describe('HttpWorkHub24Client task completion', () => {
     expect(taskViewUrl.searchParams.get('Card_id')).toBe('42');
     expect(taskViewUrl.searchParams.get('Workflow_Id')).toBe(config.WH24_WF01_ID);
     expect(new URL(calls[3].url).pathname).toContain('/tasks/newest-task-id');
-    expect(JSON.parse(String(calls[2].init?.body))).toEqual({ selectedInsurer: 'Insurer A' });
+    expect(JSON.parse(String(calls[2].init?.body))).toEqual({ selectedInsurer: 'Fairfirst Insurance' });
     expect(JSON.parse(String(calls[3].init?.body))).toEqual({
       action: 'DONE',
       comment: 'Awaiting Package Selection via webform'

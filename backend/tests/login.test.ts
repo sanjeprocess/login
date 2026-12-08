@@ -71,7 +71,7 @@ describe('/login sign-in (User ID or mobile)', () => {
     await vi.waitFor(() => expect(card.fields.oTPResult).toBe('Verified'));
 
     const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${verified.body.token}`);
-    expect(me.body).toMatchObject({ userCode: 'FU-01', role: 'finance', partner: 'Northgate Finance PLC' });
+    expect(me.body).toMatchObject({ userCode: 'FU-01', role: 'finance', partner: 'Bank of Ceylon' });
     // A /login finance session opens Screen 1's routes.
     const chassis = await request(app).get('/api/legacy/requests/chassis/NEW-1').set('Authorization', `Bearer ${verified.body.token}`);
     expect(chassis.status).toBe(200);
@@ -82,7 +82,7 @@ describe('/login sign-in (User ID or mobile)', () => {
     const app = createTestApp(client);
     const { verified, token } = await loginVia(app, client, { mode: 'emp', value: 'IU-01' });
 
-    expect(verified.user).toMatchObject({ userCode: 'IU-01', role: 'insurer', insurer: 'Insurer A' });
+    expect(verified.user).toMatchObject({ userCode: 'IU-01', role: 'insurer', insurer: 'Fairfirst Insurance' });
     expect(wf02Cards(client).at(-1).fields.purpose).toBe('Insurer Sign-in');
     const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
     expect(me.body).toMatchObject({ role: 'insurer', userCode: 'IU-01' });
@@ -137,13 +137,13 @@ describe('/login sign-in (User ID or mobile)', () => {
     const { token: insurerToken } = await loginVia(app, client, { mode: 'emp', value: 'IU-01' });
     const { token: financeToken } = await loginVia(app, client, { mode: 'emp', value: 'FU-01', next: '/start' });
 
-    // Linked: request 0148 is with Insurer A (currentInsurer) and finance partner Northgate.
+    // Linked: request 0148 is with Fairfirst Insurance (currentInsurer) and finance partner Northgate.
     client.setOpenTask('wf-01-0148', 'Awaiting Insurer Responses');
     const linked = await request(app).get('/api/legacy/insurer/requests/MIG-2026-0148/response').set('Authorization', `Bearer ${insurerToken}`);
     expect(linked.status).toBe(200);
 
     // Not linked: a request with another insurer and another finance partner.
-    const other = await client.createItem('WF-01', { A4: 'Other Finance PLC', G4: 'Insurer B', C1: 'Motor car', E1: 'Comprehensive', E2: 8500000 });
+    const other = await client.createItem('WF-01', { A4: 'Other Finance PLC', G4: 'Orient Insurance', C1: 'Motor car', E1: 'Comprehensive', E2: 8500000 });
     client.setOpenTask(other.itemId, 'Awaiting Insurer Responses');
     const refused = await request(app).get(`/api/legacy/insurer/requests/${other.requestNo}/response`).set('Authorization', `Bearer ${insurerToken}`);
     expect(refused.status).toBe(403);

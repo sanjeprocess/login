@@ -173,13 +173,15 @@ export function LoginPage() {
           userCode: r.user.userCode,
           ...(r.user.partner ? { partner: r.user.partner } : {}),
           ...(r.user.branch ? { branch: r.user.branch } : {}),
+          ...(r.user.epfNo ? { epfNo: r.user.epfNo } : {}),
+          ...(r.user.access ? { access: r.user.access } : {}),
           ...(r.user.insurer ? { insurer: r.user.insurer } : {}),
           ...(r.user.team ? { team: r.user.team } : {}),
         },
       });
       setWelcome(`Welcome, ${r.user.fullName || r.user.userCode}`);
       setStep('done');
-      const target = next ?? defaultLanding(r.user.role);
+      const target = next ?? defaultLanding(r.user.role, r.user.access);
       setTimeout(() => navigate(target, { replace: true }), REDIRECT_DELAY_MS);
     } catch (err) {
       const er = err as ApiError;

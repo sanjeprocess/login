@@ -1,5 +1,8 @@
 export type Purpose = 'finance_signin' | 'insurer_signin';
 
+export type FinanceAccess = 'Branch' | 'All branches';
+export const financeAccessOf = (value: unknown): FinanceAccess => (String(value ?? '').trim().toLowerCase() === 'all branches' ? 'All branches' : 'Branch');
+
 export interface SessionUser {
   name: string;
   email: string;
@@ -12,6 +15,10 @@ export interface SessionUser {
   /** Partner organisation code and branch: every partner query is filtered by both. */
   partnerCode?: string;
   branch?: string;
+  /** Finance users: EPF number (finance users view, epf_no). */
+  epfNo?: string;
+  /** Finance users: "All branches" is a partner management user (dashboard and policies, no quoting). */
+  access?: FinanceAccess;
   insurer?: string;
   insurerCode?: string;
   department?: string;

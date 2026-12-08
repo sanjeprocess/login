@@ -58,8 +58,8 @@ const PACKAGES: StoredPackage[] = [
 ];
 
 const OTHER_OFFERS: Offer[] = [
-  { insurer: 'Insurer B', source: 'webform', packageRef: 'B-COMP-01', packageName: 'Motor Comprehensive', premium: 229500, taxes: 48195, total: 277695, sumInsured: 8500000, excess: 30000, standardCovers: 'Own damage, theft, third party liability', optionalCovers: ['SRCC'], validUntil: '2026-12-15', remarks: 'One free windscreen replacement a year.' },
-  { insurer: 'Insurer C', source: 'api', packageRef: 'C-API-PRIME', packageName: 'Prime Motor', premium: 246500, taxes: 51765, total: 298265, sumInsured: 8500000, excess: 20000, standardCovers: 'Own damage, theft, third party liability, windscreen', optionalCovers: ['SRCC', 'Terrorism', 'Flood'], validUntil: '2026-11-30', remarks: 'Quoted automatically through the insurer API.' },
+  { insurer: 'Orient Insurance', source: 'webform', packageRef: 'B-COMP-01', packageName: 'Motor Comprehensive', premium: 229500, taxes: 48195, total: 277695, sumInsured: 8500000, excess: 30000, standardCovers: 'Own damage, theft, third party liability', optionalCovers: ['SRCC'], validUntil: '2026-12-15', remarks: 'One free windscreen replacement a year.' },
+  { insurer: 'HNB General Insurance', source: 'api', packageRef: 'C-API-PRIME', packageName: 'Prime Motor', premium: 246500, taxes: 51765, total: 298265, sumInsured: 8500000, excess: 20000, standardCovers: 'Own damage, theft, third party liability, windscreen', optionalCovers: ['SRCC', 'Terrorism', 'Flood'], validUntil: '2026-11-30', remarks: 'Quoted automatically through the insurer API.' },
 ];
 
 interface MockLoginUser {
@@ -70,15 +70,18 @@ interface MockLoginUser {
   mobiles: string[];
   partner?: string;
   branch?: string;
+  epfNo?: string;
+  access?: 'Branch' | 'All branches';
   insurer?: string;
   team?: string;
 }
 
 const LOGIN_USERS: MockLoginUser[] = [
-  { userCode: 'FU-01', name: 'Nadeesha Fernando', email: 'nadeesha.fernando@northgate.lk', role: 'finance', mobiles: ['771234567', '779999999'], partner: 'Northgate Finance PLC', branch: 'Colombo 02' },
-  { userCode: 'FU-02', name: 'Kamal Wijeratne', email: 'kamal.w@northgate.lk', role: 'finance', mobiles: ['770000006'], partner: 'Northgate Finance PLC', branch: 'Kandy City' },
-  { userCode: 'IU-01', name: 'Dilani Wickramasinghe', email: 'dilani.w@insurer-a.lk', role: 'insurer', mobiles: ['772345678', '779999999'], insurer: 'Insurer A' },
-  { userCode: 'IU-02', name: 'Dilan Jayasuriya', email: 'dilan.j@insurer-b.lk', role: 'insurer', mobiles: ['770000005'], insurer: 'Insurer B' },
+  { userCode: 'FU-01', name: 'Nadeesha Fernando', email: 'nadeesha.fernando@northgate.lk', role: 'finance', mobiles: ['771234567', '779999999'], partner: 'Bank of Ceylon', branch: 'Colombo 02', epfNo: 'BOC-10482', access: 'Branch' },
+  { userCode: 'FU-02', name: 'Kamal Wijeratne', email: 'kamal.w@northgate.lk', role: 'finance', mobiles: ['770000006'], partner: 'Bank of Ceylon', branch: 'Kandy City', epfNo: 'BOC-11307', access: 'Branch' },
+  { userCode: 'FU-03', name: 'Chaminda Rathnayake', email: 'chaminda.r@boc.lk', role: 'finance', mobiles: ['770000008'], partner: 'Bank of Ceylon', branch: 'Head office', epfNo: 'BOC-04415', access: 'All branches' },
+  { userCode: 'IU-01', name: 'Dilani Wickramasinghe', email: 'dilani.w@insurer-a.lk', role: 'insurer', mobiles: ['772345678', '779999999'], insurer: 'Fairfirst Insurance' },
+  { userCode: 'IU-02', name: 'Dilan Jayasuriya', email: 'dilan.j@insurer-b.lk', role: 'insurer', mobiles: ['770000005'], insurer: 'Orient Insurance' },
   { userCode: 'AU-01', name: 'Shehani Wickramasinghe', email: 'shehani.w@asib.lk', role: 'asib', mobiles: ['770000003'], team: 'Motor desk' },
   { userCode: 'AU-02', name: 'Ravindu Kumarasinghe', email: 'ravindu.k@asib.lk', role: 'asib', mobiles: ['770000004'], team: 'Desk' },
 ];
@@ -149,7 +152,7 @@ export class MockApi implements GatewayApi {
     const user =
       p.purpose === 'finance_signin'
         ? { name: 'Nadeesha Fernando', email, role: 'finance' as const, userCode: MOCK.financeUserCode, partner: 'FP-01' }
-        : { name: 'Dilani Wickramasinghe', email, role: 'insurer' as const, userCode: MOCK.insurerUserCode, insurer: 'Insurer A', department: 'Underwriting' };
+        : { name: 'Dilani Wickramasinghe', email, role: 'insurer' as const, userCode: MOCK.insurerUserCode, insurer: 'Fairfirst Insurance', department: 'Underwriting' };
     return this.wait({ token: `mock-${p.purpose}-${Date.now()}`, user, expiresAt });
   }
 
@@ -190,7 +193,7 @@ export class MockApi implements GatewayApi {
       token: `mock-login-${u.role}-${u.userCode}-${Date.now()}`,
       expiresInSeconds: 1800,
       expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-      user: { userCode: u.userCode, fullName: u.name, role: u.role, name: u.name, email: u.email, partner: u.partner, branch: u.branch, insurer: u.insurer, team: u.team },
+      user: { userCode: u.userCode, fullName: u.name, role: u.role, name: u.name, email: u.email, partner: u.partner, branch: u.branch, epfNo: u.epfNo, access: u.access, insurer: u.insurer, team: u.team },
     });
   }
 
@@ -221,7 +224,7 @@ export class MockApi implements GatewayApi {
     }
     return this.wait({
       request: SUMMARY,
-      insurerName: 'Insurer A',
+      insurerName: 'Fairfirst Insurance',
       recommended: PACKAGES,
       vehicleCategories: ['Motor car', 'Dual purpose (van / cab)', 'SUV / Jeep', 'Motorcycle', 'Three-wheeler', 'Lorry', 'Bus'],
       submission: this.s.insurerSubmission,
@@ -260,10 +263,10 @@ export class MockApi implements GatewayApi {
   }
 
   private offers(): Offer[] {
-    // Every package Insurer A offered on Screen 2 is a separate offer.
+    // Every package Fairfirst Insurance offered on Screen 2 is a separate offer.
     const offered = this.s.insurerSubmission?.packages ?? [PACKAGES[0]];
     const mine: Offer[] = offered.map((a) => ({
-      insurer: 'Insurer A', source: 'webform', packageRef: a.packageRef, packageName: a.name, premium: a.premium, taxes: a.taxes,
+      insurer: 'Fairfirst Insurance', source: 'webform', packageRef: a.packageRef, packageName: a.name, premium: a.premium, taxes: a.taxes,
       total: a.total, sumInsured: SUMMARY.sumInsured, excess: a.excess, standardCovers: a.standardCovers, optionalCovers: a.optionalCovers,
       validUntil: a.validUntil, remarks: 'Inspection waived for vehicles under 8 years old.',
     }));
@@ -317,11 +320,11 @@ export class MockApi implements GatewayApi {
     }
     return this.wait({
       request: SUMMARY,
-      insurerName: 'Insurer A',
+      insurerName: 'Fairfirst Insurance',
       accepted: { packageName: 'Comprehensive Standard', packageRef: 'A-COMP-STD', total: 287980, acceptedAt: '2026-11-05T12:04:00+05:30' },
       customer: { name: 'Kasun Perera', idNumber: '199012345678', mobile: '+94 77 456 7123', address: '42/1 Peradeniya Road, Kandy 20000' },
       vehicle: { description: 'Toyota Aqua, 2019', registrationNo: 'CAB-4521', chassisNo: 'NHP10-6789012', engineNo: '1NZ-X123456' },
-      interestedParty: 'Northgate Finance PLC (Lease)',
+      interestedParty: 'Bank of Ceylon (Lease)',
       policyStartDate: SUMMARY.policyStartDate,
       submitted: this.s.binding,
     });
@@ -345,7 +348,7 @@ export class MockApi implements GatewayApi {
     return this.wait({
       requestNo,
       policyNumber: 'A/MV/2026/004512',
-      insurerName: 'Insurer A',
+      insurerName: 'Fairfirst Insurance',
       customerName: 'Kasun Perera',
       premiumDue: 287980,
       dueDate: '2026-12-10',

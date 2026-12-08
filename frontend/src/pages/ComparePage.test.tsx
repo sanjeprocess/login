@@ -10,12 +10,12 @@ describe('Comparison and Selection (Screen 3)', () => {
     await signIn(user, MOCK.financeEmail);
     const table = await screen.findByRole('table');
     const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers[1]).toMatch(/Insurer B/);
-    expect(headers[3]).toMatch(/Insurer C/);
+    expect(headers[1]).toMatch(/Orient Insurance/);
+    expect(headers[3]).toMatch(/HNB General Insurance/);
 
     const send = screen.getByRole('button', { name: /select and send otp/i });
     expect(send).toBeDisabled();
-    await user.click(screen.getByLabelText(/choose insurer a/i));
+    await user.click(screen.getByLabelText(/choose fairfirst insurance/i));
     await user.click(send);
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/cannot be changed/i)).toBeInTheDocument();
@@ -36,7 +36,7 @@ describe('Comparison and Selection (Screen 3)', () => {
     const { user } = renderAt(`/finance/compare?req=${MOCK.requestNo}`, '/finance/compare', <ComparePage />);
     await signIn(user, MOCK.financeEmail);
     await screen.findByRole('table');
-    await user.click(screen.getByLabelText(/choose insurer b/i));
+    await user.click(screen.getByLabelText(/choose orient insurance/i));
     await user.click(screen.getByRole('button', { name: /select and send otp/i }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /send otp/i }));
     await screen.findByRole('heading', { name: /confirm with the customer/i });

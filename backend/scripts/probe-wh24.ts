@@ -162,7 +162,7 @@ const testFields = {
   [field('C2')]: 'Toyota',
   [field('E2')]: 5000000,
   [field('E1')]: 'Comprehensive',
-  [field('A4')]: 'Northgate Finance PLC'
+  [field('A4')]: 'Bank of Ceylon'
 };
 
 const cardsPath = `/api/workflows/${encodeURIComponent(tenantId)}/${encodeURIComponent(workflowId)}/cards`;

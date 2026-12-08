@@ -11,8 +11,9 @@ export function safeNext(value: string | null | undefined): string | undefined {
 }
 
 /** Where a signed-in user goes when there is no next: their workspace home. */
-export function defaultLanding(role: 'finance' | 'insurer' | 'asib'): string {
+export function defaultLanding(role: 'finance' | 'insurer' | 'asib', access?: 'Branch' | 'All branches'): string {
   if (role === 'insurer') return '/i/home';
   if (role === 'asib') return '/a/overview';
-  return '/p/home';
+  // Partner management ("All branches") has no quoting screens: the dashboard is home.
+  return access === 'All branches' ? '/p/dashboard' : '/p/home';
 }

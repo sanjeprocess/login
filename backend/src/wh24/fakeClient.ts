@@ -18,7 +18,7 @@ export class FakeWorkHub24Client implements WorkHub24Client {
 
   private seed() {
     this.datastores.set('ds_finance_partner', [
-      { iD: 1, name: 'Northgate Finance PLC', partnerCode: 'FP-01', status: 'Active' }
+      { iD: 1, name: 'Bank of Ceylon', partnerCode: 'FP-01', status: 'Active' }
     ]);
     this.datastores.set('ds_finance_user', [
       {
@@ -29,6 +29,8 @@ export class FakeWorkHub24Client implements WorkHub24Client {
         name: 'Nadeesha Fernando',
         partnerCode: 'FP-01',
         branch: 'Colombo 02',
+        epf_no: 'BOC-10482',
+        access: 'Branch',
         userCode: 'FU-01'
       },
       {
@@ -39,7 +41,22 @@ export class FakeWorkHub24Client implements WorkHub24Client {
         name: 'Kamal Wijeratne',
         partnerCode: 'FP-01',
         branch: 'Kandy City',
+        epf_no: 'BOC-11307',
+        access: 'Branch',
         userCode: 'FU-02'
+      },
+      {
+        // Bank of Ceylon management: every branch, dashboard and policies only (no quoting).
+        active: 'Yes',
+        email: 'chaminda.r@boc.lk',
+        iD: 3,
+        mobile: '+94770000008',
+        name: 'Chaminda Rathnayake',
+        partnerCode: 'FP-01',
+        branch: 'Head office',
+        epf_no: 'BOC-04415',
+        access: 'All branches',
+        userCode: 'FU-03'
       }
     ]);
 
@@ -72,9 +89,9 @@ export class FakeWorkHub24Client implements WorkHub24Client {
     ]);
 
     this.datastores.set('ds_insurer', [
-      { active: 'Yes', apiUrl: '', connectionType: 'Webform', contactEmail: 'quotes@insurer-a.lk', iD: 1, insurerCode: 'INS-A', name: 'Insurer A' },
-      { active: 'Yes', apiUrl: '', connectionType: 'Webform', contactEmail: 'quotes@insurer-b.lk', iD: 2, insurerCode: 'INS-B', name: 'Insurer B' },
-      { active: 'Yes', apiUrl: '', connectionType: 'Webform', contactEmail: 'quotes@insurer-c.lk', iD: 3, insurerCode: 'INS-C', name: 'Insurer C' }
+      { active: 'Yes', apiUrl: '', connectionType: 'Webform', contactEmail: 'quotes@insurer-a.lk', iD: 1, insurerCode: 'INS-A', name: 'Fairfirst Insurance' },
+      { active: 'Yes', apiUrl: '', connectionType: 'Webform', contactEmail: 'quotes@insurer-b.lk', iD: 2, insurerCode: 'INS-B', name: 'Orient Insurance' },
+      { active: 'Yes', apiUrl: '', connectionType: 'Webform', contactEmail: 'quotes@insurer-c.lk', iD: 3, insurerCode: 'INS-C', name: 'HNB General Insurance' }
     ]);
 
     const packageRow = (row: Record<string, string>) => ({ iD: 0, status: 'Active', sourceRequestNo: null, ...row });
@@ -82,7 +99,7 @@ export class FakeWorkHub24Client implements WorkHub24Client {
       packageRow({
         packageRef: 'A-COMP-STD',
         insurerCode: 'INS-A',
-        insurerName: 'Insurer A',
+        insurerName: 'Fairfirst Insurance',
         name: 'A-COMP-STD',
         vehicleCategory: 'Motor car',
         coverType: 'Comprehensive',
@@ -98,7 +115,7 @@ export class FakeWorkHub24Client implements WorkHub24Client {
       packageRow({
         packageRef: 'A-COMP-PLUS',
         insurerCode: 'INS-A',
-        insurerName: 'Insurer A',
+        insurerName: 'Fairfirst Insurance',
         name: 'A-COMP-PLUS',
         vehicleCategory: 'Motor car',
         coverType: 'Comprehensive',
@@ -114,7 +131,7 @@ export class FakeWorkHub24Client implements WorkHub24Client {
       packageRow({
         packageRef: 'B-COMP-01',
         insurerCode: 'INS-B',
-        insurerName: 'Insurer B',
+        insurerName: 'Orient Insurance',
         name: 'B-COMP-01',
         vehicleCategory: 'Motor car',
         coverType: 'Comprehensive',
@@ -136,7 +153,7 @@ export class FakeWorkHub24Client implements WorkHub24Client {
         A1: 'MIG-2026-0148',
         A2: '2026-11-09T08:00:00.000000',
         A3: REQUEST_STATUS.awaitingQuotes,
-        A4: 'Northgate Finance PLC',
+        A4: 'Bank of Ceylon',
         A6: 'Nadeesha Fernando',
         A7: 'nadeesha.fernando@northgate.lk',
         B2: 'Saman Silva',
@@ -164,9 +181,9 @@ export class FakeWorkHub24Client implements WorkHub24Client {
         E5: 'Initial request',
         E6: true,
         // The insurer loop's current insurer; selectedInsurers (F1) is not returned by the API.
-        G4: 'Insurer A',
+        G4: 'Fairfirst Insurance',
         G5: 'quotes@insurer-a.lk',
-        'H1.insurer': 'Insurer C',
+        'H1.insurer': 'HNB General Insurance',
         'H1.packageRef': 'C-API-PRIME',
         'H1.packageName': 'Prime Motor',
         'H1.premium': 320500,

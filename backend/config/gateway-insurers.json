@@ -1,9 +1,9 @@
 {
-  "_comment": "Insurer metadata for the gateway. Pricing comes from the approved workbook version for each insurer; codes match ds_insurer and insurer-user rows.",
+  "_comment": "Insurer metadata for the gateway. Pricing comes from the approved workbook version for each insurer; codes match ds_insurer and insurer-user rows (ds_insurer name, when set, overrides the name here). coverage is the plan tile's \"What's covered\" list (3-5 short lines per plan); exclusions are the tile's \"Key exclusions\" dropdown (an empty list hides it). partnerCommissionPct is the partner's share of the premium (management dashboard). excess is kept for policy documents only.",
   "insurers": [
     {
       "code": "INS-A",
-      "name": "Insurer A",
+      "name": "Fairfirst Insurance",
       "active": true,
       "products": "Motor, Travel, Fire",
       "pricingMethod": "Macro",
@@ -13,7 +13,13 @@
       "acceptReferrals": true,
       "referralHours": 4,
       "quoteApiUrl": "",
+      "partnerCommissionPct": 10,
       "excess": { "COMP": 30000, "TPFT": 15000, "TP": 0 },
+      "coverage": {
+        "COMP": ["Accidental damage to your vehicle", "Fire and theft", "Third-party injury and property damage", "Free towing up to 50 km", "Island-wide claims at any authorised garage"],
+        "TPFT": ["Fire damage to your vehicle", "Theft of your vehicle", "Third-party injury and property damage"],
+        "TP": ["Third-party injury and death", "Third-party property damage", "Legal liability as required by law"]
+      },
       "exclusions": {
         "COMP": ["Racing, rallies and speed tests", "Unlicensed drivers"],
         "TPFT": ["Accidental damage to own vehicle", "Fire from electrical fault"],
@@ -22,7 +28,7 @@
     },
     {
       "code": "INS-B",
-      "name": "Insurer B",
+      "name": "Orient Insurance",
       "active": true,
       "products": "Motor, Personal Accident",
       "pricingMethod": "Macro",
@@ -32,7 +38,13 @@
       "acceptReferrals": true,
       "referralHours": 4,
       "quoteApiUrl": "",
+      "partnerCommissionPct": 12.5,
       "excess": { "COMP": 25000, "TPFT": 20000, "TP": 0 },
+      "coverage": {
+        "COMP": ["Accidental damage to your vehicle", "Fire and theft", "Third-party injury and property damage", "Natural perils except flood", "24-hour accident hotline"],
+        "TPFT": ["Fire damage to your vehicle", "Theft of your vehicle", "Third-party injury and property damage", "Towing after theft recovery"],
+        "TP": ["Third-party injury and death", "Third-party property damage", "Legal liability as required by law"]
+      },
       "exclusions": {
         "COMP": ["Driving under the influence", "Wear, tear and mechanical breakdown"],
         "TPFT": ["Accidental damage to own vehicle", "Partial theft"],
@@ -41,7 +53,7 @@
     },
     {
       "code": "INS-C",
-      "name": "Insurer C",
+      "name": "HNB General Insurance",
       "active": true,
       "products": "Motor, Fire, Travel",
       "pricingMethod": "Macro",
@@ -51,11 +63,17 @@
       "acceptReferrals": true,
       "referralHours": 4,
       "quoteApiUrl": "",
+      "partnerCommissionPct": 9,
       "excess": { "COMP": 40000, "TPFT": 20000, "TP": 0 },
+      "coverage": {
+        "COMP": ["Accidental damage to your vehicle", "Fire and theft", "Third-party injury and property damage", "Free towing up to 50 km"],
+        "TPFT": ["Fire damage to your vehicle", "Theft of your vehicle", "Third-party injury and property damage"],
+        "TP": ["Third-party injury and death", "Third-party property damage", "Legal liability as required by law"]
+      },
       "exclusions": {
         "COMP": ["Hybrid battery older than 8 years", "Driving outside Sri Lanka"],
         "TPFT": ["Accidental damage to own vehicle", "Theft of accessories only"],
-        "TP": ["Any damage to own vehicle", "Driver injury"]
+        "TP": []
       }
     }
   ]

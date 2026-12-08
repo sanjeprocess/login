@@ -16,6 +16,10 @@ export interface SessionUser {
   partner?: string;
   /** Partner branch (finance users) */
   branch?: string;
+  /** Finance users: EPF number, shown under the name in the workspace header */
+  epfNo?: string;
+  /** Finance users: "All branches" = partner management (dashboard and policies only, no quoting) */
+  access?: 'Branch' | 'All branches';
   /** Insurer name (insurer users) */
   insurer?: string;
   /** ASIB team, e.g. "Motor desk" */
@@ -253,7 +257,7 @@ export interface LoginResult {
   token: string;
   expiresInSeconds: number;
   expiresAt?: string;
-  user: { userCode: string; fullName: string; role: SessionUser['role']; name?: string; email?: string; partner?: string; branch?: string; insurer?: string; team?: string };
+  user: { userCode: string; fullName: string; role: SessionUser['role']; name?: string; email?: string; partner?: string; branch?: string; epfNo?: string; access?: 'Branch' | 'All branches'; insurer?: string; team?: string };
 }
 
 /** Everything the screens need from the backend. Implemented by HttpApi and MockApi. */

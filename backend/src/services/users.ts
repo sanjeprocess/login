@@ -1,4 +1,5 @@
 import { financePartnerName } from './partners.js';
+import { financeAccessOf, type FinanceAccess } from '../types.js';
 import type { WorkHub24Client } from '../wh24/client.js';
 
 /** A signed-in user, built from a row of the finance users or insurer users view. */
@@ -13,6 +14,10 @@ export interface DirectoryUser {
   /** Partner organisation code and branch (finance users; branch column TODO_FROM_REN in the live view). */
   partnerCode?: string;
   branch?: string;
+  /** Finance users: EPF number (epf_no column). */
+  epfNo?: string;
+  /** Finance users: "All branches" (partner management) or "Branch" (access column; Branch when empty). */
+  access?: FinanceAccess;
   /** ASIB team (ASIB users). */
   team?: string;
   /** Insurer name (requests, offers and packages identify the insurer by name). */
@@ -49,7 +54,7 @@ export async function findActiveUserRow(
   return matches[0];
 }
 
-/** Finance users view keys (probed): iD, userCode, name, email, mobile, partnerCode, active. */
+/** Finance users view keys (probed): iD, userCode, name, email, mobile, partnerCode, active; round 2 adds epf_no and access. */
 export async function toFinanceUser(client: WorkHub24Client, row: Record<string, unknown>): Promise<DirectoryUser> {
   return {
     role: 'finance',
@@ -59,7 +64,9 @@ export async function toFinanceUser(client: WorkHub24Client, row: Record<string,
     mobile: String(row.mobile ?? ''),
     partner: await financePartnerName(client, String(row.partnerCode ?? '')),
     partnerCode: String(row.partnerCode ?? ''),
-    branch: String(row.branch ?? '')
+    branch: String(row.branch ?? ''),
+    ...(row.epf_no !== undefined && row.epf_no !== null && String(row.epf_no).trim() ? { epfNo: String(row.epf_no).trim() } : {}),
+    access: financeAccessOf(row.access)
   };
 }
 
@@ -109,7 +116,7 @@ export function sessionUserOf(user: DirectoryUser) {
     role: user.role,
     userCode: user.userCode,
     ...(user.role === 'finance'
-      ? { partner: user.partner, partnerCode: user.partnerCode, branch: user.branch }
+      ? { partner: user.partner, partnerCode: user.partnerCode, branch: user.branch, epfNo: user.epfNo, access: user.access ?? 'Branch' }
       : user.role === 'asib'
         ? { department: user.team }
         : { insurer: user.insurer, insurerCode: user.insurerCode })
