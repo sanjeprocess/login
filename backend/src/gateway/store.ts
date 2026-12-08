@@ -1,7 +1,24 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+import type { InsurerConfig } from './insurers/adapter.js';
+import { filterAudit, filterPolicies, filterRequests, inScope, policyOwner, requestOwner, type RowFilter } from './filters.js';
 import type { AuditEntry, GatewayRequest, Policy, PricingVersion, Scope } from './types.js';
+
+export { inScope, policyOwner, requestOwner, type RowFilter };
+
+/** A ds_quote row: the chosen quote of one request. */
+export interface StoredQuote {
+  requestNo: string;
+  insurerCode: string;
+  plan: string;
+  premium: number;
+  validUntil: string;
+  pricingVersion: string;
+}
+
+/** Insurer settings ASIB edits (ds_insurer). */
+export type InsurerSettingsPatch = Partial<Pick<InsurerConfig, 'name' | 'active' | 'pricingMethod' | 'bindingMethod' | 'quoteApiUrl' | 'acceptReferrals' | 'referralHours'>>;
 
 export type GatewayWorkflow = 'WF-01' | 'WF-03' | 'WF-04';
 export type TaskAction = 'DONE' | 'APPROVED' | 'REJECTED';
@@ -28,7 +45,9 @@ export interface GatewayStore {
   /** Writes the chosen quote to ds_quote and creates the WF-01 card; returns the request with its number. */
   createRequest(request: Omit<GatewayRequest, 'requestNo'>): Promise<GatewayRequest>;
   getRequest(requestNo: string): Promise<GatewayRequest | null>;
-  listRequests(scope: Scope): Promise<GatewayRequest[]>;
+  listRequests(scope: Scope, filter?: RowFilter): Promise<GatewayRequest[]>;
+  /** ds_quote rows in scope (an insurer only ever gets its own quotes). */
+  listQuotes(scope: Scope): Promise<StoredQuote[]>;
   /** Saves the request (WF-01 card fields and the ds_quote row in WorkHub24 mode). */
   saveRequest(request: GatewayRequest): Promise<void>;
   /** Writes the customer's consent code to the WF-01 card (WorkHub24 sends the SMS). No-op in mock mode. */
@@ -37,7 +56,7 @@ export interface GatewayStore {
 
   createPolicy(policy: Policy): Promise<void>;
   getPolicy(policyNo: string): Promise<Policy | null>;
-  listPolicies(scope: Scope): Promise<Policy[]>;
+  listPolicies(scope: Scope, filter?: RowFilter): Promise<Policy[]>;
 
   /** Saves the version and creates its WF-04 card. */
   createPricingVersion(version: PricingVersion): Promise<PricingVersion>;
@@ -47,17 +66,12 @@ export interface GatewayStore {
 
   /** ds_audit_log: one row for every write. */
   audit(entry: AuditEntry): Promise<void>;
-  listAudit(): Promise<AuditEntry[]>;
-}
+  listAudit(filter?: RowFilter): Promise<AuditEntry[]>;
 
-export function inScope(scope: Scope, owner: { partnerCode: string; branch: string; insurerCode: string }): boolean {
-  if (scope.kind === 'asib') return true;
-  if (scope.kind === 'insurer') return owner.insurerCode === scope.insurerCode;
-  return owner.partnerCode === scope.partnerCode && owner.branch === scope.branch;
+  /** ds_insurer rows as settings patches by insurer code (null in mock mode: the config file is used). */
+  loadInsurers(): Promise<Record<string, InsurerSettingsPatch> | null>;
+  saveInsurer(code: string, patch: InsurerSettingsPatch): Promise<void>;
 }
-
-export const requestOwner = (r: GatewayRequest) => ({ partnerCode: r.partnerCode, branch: r.branch, insurerCode: r.quote.insurerCode });
-export const policyOwner = (p: Policy) => ({ partnerCode: p.partnerCode, branch: p.branch, insurerCode: p.insurerCode });
 
 interface MemoryState {
   seq: number;
@@ -105,8 +119,19 @@ export class MemoryGatewayStore implements GatewayStore {
     return found ? clone(found) : null;
   }
 
-  async listRequests(scope: Scope) {
-    return clone(this.state.requests.filter((r) => inScope(scope, requestOwner(r))));
+  async listRequests(scope: Scope, filter: RowFilter = {}) {
+    return clone(filterRequests(this.state.requests, scope, filter));
+  }
+
+  async listQuotes(scope: Scope) {
+    return filterRequests(this.state.requests, scope).map((r) => ({
+      requestNo: r.requestNo,
+      insurerCode: r.quote.insurerCode,
+      plan: r.quote.planName,
+      premium: r.referral?.revisedPremium ?? r.quote.final,
+      validUntil: r.quote.validUntil,
+      pricingVersion: r.quote.pricingVersion
+    }));
   }
 
   async saveRequest(request: GatewayRequest) {
@@ -134,8 +159,8 @@ export class MemoryGatewayStore implements GatewayStore {
     return found ? clone(found) : null;
   }
 
-  async listPolicies(scope: Scope) {
-    return clone(this.state.policies.filter((p) => inScope(scope, policyOwner(p))));
+  async listPolicies(scope: Scope, filter: RowFilter = {}) {
+    return clone(filterPolicies(this.state.policies, scope, filter));
   }
 
   async createPricingVersion(version: PricingVersion) {
@@ -165,7 +190,15 @@ export class MemoryGatewayStore implements GatewayStore {
     this.persist();
   }
 
-  async listAudit() {
-    return clone(this.state.audit);
+  async listAudit(filter: RowFilter = {}) {
+    return clone(filterAudit(this.state.audit, filter));
+  }
+
+  async loadInsurers() {
+    return null;
+  }
+
+  async saveInsurer(_code: string, _patch: InsurerSettingsPatch) {
+    // Mock mode: the registry holds the settings in memory.
   }
 }

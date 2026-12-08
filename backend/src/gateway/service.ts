@@ -17,6 +17,7 @@ import {
   type PlanCode,
   type RatingInput
 } from './pricing/motorRating.js';
+import type { RowFilter } from './filters.js';
 import type { GatewayStore } from './store.js';
 import { inScope, policyOwner, requestOwner } from './store.js';
 import type {
@@ -203,7 +204,16 @@ export class GatewayService {
 
   // ---------- Pricing ----------
 
+  /** WorkHub24 mode: insurer settings come from the Insurers view (ds_insurer, cached 30 s). */
+  private async syncInsurers() {
+    const rows = await this.store.loadInsurers();
+    if (!rows) return;
+    // Only insurers with rates in config/gateway-insurers.json can be priced; others are skipped.
+    for (const [code, patch] of Object.entries(rows)) if (this.registry.get(code)) this.registry.update(code, patch);
+  }
+
   async price(q: QuoteRequestInput): Promise<PriceResult> {
+    await this.syncInsurers();
     const quoteDate = sriLankaDate(this.now());
     const pre = prequalOutcome(q.prequal);
     if (pre.stopped) return { quoteDate, ...pre, quotes: [], unavailable: [] };
@@ -295,8 +305,8 @@ export class GatewayService {
 
   // ---------- Scoped reads ----------
 
-  async listRequests(scope: Scope) {
-    return this.store.listRequests(scope);
+  async listRequests(scope: Scope, filter: RowFilter = {}) {
+    return this.store.listRequests(scope, filter);
   }
 
   /** Out of scope reads look exactly like a missing request. */
@@ -552,8 +562,8 @@ export class GatewayService {
     return { status: request.status, policyNo: policy.policyNo };
   }
 
-  async listPolicies(scope: Scope) {
-    return this.store.listPolicies(scope);
+  async listPolicies(scope: Scope, filter: RowFilter = {}) {
+    return this.store.listPolicies(scope, filter);
   }
 
   async getPolicy(scope: Scope, policyNo: string) {
@@ -599,19 +609,22 @@ export class GatewayService {
     return all.map((r) => ({ ...r, pathway: this.registry.get(r.quote.insurerCode)?.pricingMethod ?? 'Macro' }));
   }
 
-  listInsurers() {
+  async listInsurers() {
+    await this.syncInsurers();
     return this.registry.list();
   }
 
   async updateInsurer(actor: Actor, code: string, patch: { pricingMethod?: 'API' | 'Macro'; bindingMethod?: 'API' | 'Portal'; quoteApiUrl?: string; acceptReferrals?: boolean; referralHours?: number; active?: boolean }) {
+    await this.syncInsurers();
     if (!this.registry.get(code)) throw new ApiError('LINK_INVALID', 'Insurer not found.');
+    await this.store.saveInsurer(code, patch);
     const updated = this.registry.update(code, patch);
     await this.audit(actor, 'Updated insurer settings', updated.name, `Pricing ${updated.pricingMethod} · binding ${updated.bindingMethod}`);
     return updated;
   }
 
-  async listAudit() {
-    return this.store.listAudit();
+  async listAudit(filter: RowFilter = {}) {
+    return this.store.listAudit(filter);
   }
 
   // ---------- Pricing versions (WF-04) ----------

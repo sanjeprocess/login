@@ -4,12 +4,17 @@ import { fileURLToPath } from 'node:url';
 export const TODO = 'TODO_FROM_REN';
 export const DEFAULT_GATEWAY_WH24_FILE = fileURLToPath(new URL('../../../config/gateway-wh24.json', import.meta.url));
 
+/** One view per source. Each returns every row (no placeholders); the backend filters in memory. */
+export type ViewKey =
+  | 'requests' | 'referrals' | 'quotes' | 'policies' | 'pricingVersions' | 'auditLog'
+  | 'insurers' | 'financeUsers' | 'insurerUsers' | 'asibUsers' | 'taskHistory';
+
 export interface GatewayWh24Config {
   workflows: Record<'WF-01' | 'WF-03' | 'WF-04', string>;
-  datastores: Record<'ds_quote' | 'ds_policy' | 'ds_pricing_version' | 'ds_audit_log', string>;
-  views: Record<'taskHistory' | 'requests' | 'requestByNo' | 'referralByRequest' | 'policies' | 'policyByNo' | 'pricingVersions' | 'auditLog', string>;
-  viewPlaceholders: Record<'requestNo' | 'policyNo' | 'partnerCode' | 'branch' | 'insurerCode', string>;
-  viewColumns: Record<'requestJson' | 'cardId' | 'quoteRecordId' | 'referralCardId' | 'policyJson' | 'versionJson' | 'versionCardId', string>;
+  datastores: Record<'ds_quote' | 'ds_policy' | 'ds_pricing_version' | 'ds_audit_log' | 'ds_insurer', string>;
+  views: Record<ViewKey, string>;
+  /** Row id columns the views return: WF-01/WF-03 card id, datastore record id. */
+  viewColumns: Record<'cardId' | 'recordId', string>;
   tasks: {
     'WF-01': { consent: string; binding: string; upload: string };
     'WF-03': { review: string };
@@ -23,11 +28,39 @@ export interface GatewayWh24Config {
     ds_policy: Record<string, string>;
     ds_pricing_version: Record<string, string>;
     ds_audit_log: Record<string, string>;
+    ds_insurer: Record<string, string>;
   };
 }
 
-export function loadGatewayWh24Config(file = DEFAULT_GATEWAY_WH24_FILE): GatewayWh24Config {
-  return JSON.parse(readFileSync(file, 'utf8')) as GatewayWh24Config;
+/** Views that already have an .env.local key (the login uses them too). */
+export const VIEW_ENV: Partial<Record<ViewKey, string>> = {
+  financeUsers: 'WH24_VIEW_FINANCE_USERS',
+  insurerUsers: 'WH24_VIEW_INSURER_USERS',
+  asibUsers: 'WH24_VIEW_ASIB_USERS',
+  insurers: 'WH24_VIEW_INSURERS',
+  taskHistory: 'WH24_VIEW_TASKS',
+};
+
+/**
+ * Loads the config. A view still at TODO_FROM_REN takes its .env.local value when there is one,
+ * so the user, insurer and task-history views need filling in only once.
+ */
+export function loadGatewayWh24Config(file = DEFAULT_GATEWAY_WH24_FILE, env: Record<string, string | undefined> = process.env): GatewayWh24Config {
+  const cfg = JSON.parse(readFileSync(file, 'utf8')) as GatewayWh24Config;
+  for (const [view, key] of Object.entries(VIEW_ENV) as [ViewKey, string][]) {
+    if (cfg.views[view] === TODO && env[key]) cfg.views[view] = env[key]!;
+  }
+  return cfg;
+}
+
+/** A view ID from the gateway config, or '' while it is still TODO_FROM_REN (used by the login's user lookups). */
+export function gatewayViewId(view: ViewKey): string {
+  try {
+    const id = (JSON.parse(readFileSync(DEFAULT_GATEWAY_WH24_FILE, 'utf8')) as GatewayWh24Config).views[view];
+    return id && id !== TODO ? id : '';
+  } catch {
+    return '';
+  }
 }
 
 /** Every "TODO_FROM_REN" left in the config, as dotted paths (e.g. "fields.WF-01.status"). */

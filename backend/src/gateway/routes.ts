@@ -85,6 +85,14 @@ const versionSchema = z.object({
   policyFee: z.coerce.number().min(0).max(10000).optional()
 });
 
+/** Optional list filters: ?status=Binding&from=2026-12-01&to=2026-12-31&requestNo=IBG-... */
+const filterSchema = z.object({
+  status: z.enum(['Quoting', 'Awaiting consent', 'Referred', 'Binding', 'Policy issued', 'Declined', 'Expired']).optional(),
+  from: z.string().date().optional(),
+  to: z.string().date().optional(),
+  requestNo: z.string().max(40).optional()
+});
+
 const approveSchema = z.object({ decision: z.enum(['approve', 'reject']), comment: z.string().trim().max(500).optional() });
 
 export function actorOf(user: SessionUser): Actor {
@@ -136,7 +144,7 @@ export function createGatewayRoutes(service: GatewayService, uploadDirectory: st
     categories: Object.keys(DESIGN_CATEGORIES),
     prequalQuestions: PREQUAL_QUESTIONS,
     addOns: ADD_ON_CODES.map((code) => ({ code, name: ADD_ON_NAMES[code] })),
-    insurers: service.listInsurers().filter((i) => i.active).map((i) => ({ code: i.code, name: i.name }))
+    insurers: (await service.listInsurers()).filter((i) => i.active).map((i) => ({ code: i.code, name: i.name }))
   })));
 
   // ---------- Partner ----------
@@ -151,7 +159,7 @@ export function createGatewayRoutes(service: GatewayService, uploadDirectory: st
     } as never);
   }));
 
-  router.get('/requests', requireRole('finance', 'insurer', 'asib'), route(async (req) => service.listRequests(ctx(req).scope)));
+  router.get('/requests', requireRole('finance', 'insurer', 'asib'), route(async (req) => service.listRequests(ctx(req).scope, filterSchema.parse(req.query))));
   router.get('/requests/:no', requireRole('finance', 'insurer', 'asib'), route(async (req) => service.getRequest(ctx(req).scope, param(req, 'no'))));
 
   router.post('/requests/:no/consent/send', requireRole('finance'), route(async (req) => {
@@ -193,7 +201,7 @@ export function createGatewayRoutes(service: GatewayService, uploadDirectory: st
   );
 
   // ---------- Policies (scoped) ----------
-  router.get('/policies', requireRole('finance', 'insurer', 'asib'), route(async (req) => service.listPolicies(ctx(req).scope)));
+  router.get('/policies', requireRole('finance', 'insurer', 'asib'), route(async (req) => service.listPolicies(ctx(req).scope, filterSchema.parse(req.query))));
   router.get('/policies/:no', requireRole('finance', 'insurer', 'asib'), route(async (req) => service.getPolicy(ctx(req).scope, param(req, 'no'))));
 
   // ---------- ASIB ----------
@@ -201,7 +209,7 @@ export function createGatewayRoutes(service: GatewayService, uploadDirectory: st
   router.get('/asib/queue', requireRole('asib'), route(async () => service.asibQueue()));
   router.get('/asib/insurers', requireRole('asib'), route(async () => service.listInsurers()));
   router.put('/asib/insurers/:code', requireRole('asib'), route(async (req) => service.updateInsurer(ctx(req).actor, param(req, 'code'), insurerPatchSchema.parse(req.body))));
-  router.get('/asib/audit', requireRole('asib'), route(async () => service.listAudit()));
+  router.get('/asib/audit', requireRole('asib'), route(async (req) => service.listAudit(filterSchema.parse(req.query))));
 
   router.get('/pricing-versions', requireRole('asib'), route(async () => service.listPricingVersions()));
   router.post('/pricing-versions', requireRole('asib'), macroUpload.single('file'), route(async (req) => {

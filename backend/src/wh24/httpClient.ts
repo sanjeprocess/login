@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { gatewayViewId } from '../gateway/wh24/gatewayConfig.js';
 import { fieldId, fieldKey, wf02FieldKey } from './fields.js';
 import { ApiError } from '../errors.js';
 import { completeAfterUpdate, MAX_TASK_WAIT_MS, type TaskLookupOptions, type WorkHub24Card, type WorkHub24Client } from './client.js';
@@ -11,11 +12,12 @@ interface CachedToken {
 
 type Workflow = 'WF-01' | 'WF-02';
 
+// User and insurer views: .env.local first, else the gateway config (backend/config/gateway-wh24.json).
 const VIEW_IDS: Record<string, string> = {
-  ds_finance_user: config.WH24_VIEW_FINANCE_USERS,
-  ds_insurer_user: config.WH24_VIEW_INSURER_USERS,
-  ds_asib_user: config.WH24_VIEW_ASIB_USERS,
-  ds_insurer: config.WH24_VIEW_INSURERS,
+  ds_finance_user: config.WH24_VIEW_FINANCE_USERS || gatewayViewId('financeUsers'),
+  ds_insurer_user: config.WH24_VIEW_INSURER_USERS || gatewayViewId('insurerUsers'),
+  ds_asib_user: config.WH24_VIEW_ASIB_USERS || gatewayViewId('asibUsers'),
+  ds_insurer: config.WH24_VIEW_INSURERS || gatewayViewId('insurers'),
   ds_finance_partner: config.WH24_VIEW_FINANCE_PARTNERS,
   ds_package: config.WH24_VIEW_PACKAGES,
   ds_vehicle_category: config.WH24_VIEW_VEHICLE_CATEGORIES

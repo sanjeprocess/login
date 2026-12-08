@@ -24,6 +24,7 @@ import {
 } from '../services/users.js';
 import type { WorkHub24Client } from '../wh24/client.js';
 import { HttpWorkHub24Client } from '../wh24/httpClient.js';
+import { gatewayViewId } from '../gateway/wh24/gatewayConfig.js';
 
 /**
  * Front-door sign-in (the /login page): User ID or mobile, code by SMS through OUR WF-02.
@@ -41,7 +42,7 @@ export function safeNext(value: unknown): string | undefined {
 
 /** ASIB users can sign in with the fake directory, or once Ren's ASIB users view is configured. */
 export function asibViewAvailable(client: WorkHub24Client): boolean {
-  return !(client instanceof HttpWorkHub24Client) || Boolean(config.WH24_VIEW_ASIB_USERS);
+  return !(client instanceof HttpWorkHub24Client) || Boolean(config.WH24_VIEW_ASIB_USERS || gatewayViewId('asibUsers'));
 }
 
 /**

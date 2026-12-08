@@ -197,6 +197,13 @@ describe('Gateway v2 API (mock mode)', () => {
     await request(app).post('/api/requests').set(auth(kandy)).send(submitBody({ choice: { insurerCode: 'INSC', plan: 'TP' } }));
     const asib = await signIn(app, client, 'AU-01');
     expect((await request(app).get('/api/requests').set(auth(asib))).body).toHaveLength(2);
+    // List filters (status, request, date range) on top of the scope.
+    expect((await request(app).get('/api/requests?status=Awaiting%20consent').set(auth(asib))).body).toHaveLength(2);
+    expect((await request(app).get('/api/requests?status=Binding').set(auth(asib))).body).toEqual([]);
+    expect((await request(app).get('/api/requests?from=2026-12-09').set(auth(asib))).body).toEqual([]);
+    expect((await request(app).get('/api/requests?requestNo=IBG-2026-01482').set(auth(kandy))).body.map((r: any) => r.branch)).toEqual(['Kandy City']);
+    expect((await request(app).get('/api/requests?requestNo=IBG-2026-01481').set(auth(kandy))).body).toEqual([]);
+    expect((await request(app).get('/api/requests?from=yesterday').set(auth(asib))).status).toBe(422);
     const overview = await request(app).get('/api/asib/overview').set(auth(asib));
     expect(overview.body).toMatchObject({ openSubmissions: 2, quotesToday: 2, pipeline: { awaitingConsent: { count: 2 } } });
     const queue = await request(app).get('/api/asib/queue').set(auth(asib));

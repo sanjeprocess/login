@@ -1,7 +1,7 @@
 # Gateway v2: WorkHub24 IDs to fill in (TODO_FROM_REN)
 
 The gateway runs in mock mode until these are filled in. All of them live in
-`backend/config/gateway-wh24.json` (plus three `.env.local` keys at the end). With
+`backend/config/gateway-wh24.json` (a few views can come from `.env.local` instead; see section 4). With
 `GATEWAY_MODE=wh24` the backend refuses to start while any `TODO_FROM_REN` is left and names the
 first one, so a partly filled file is safe.
 
@@ -28,9 +28,6 @@ WF-02 (Send OTP) is unchanged and keeps using `WH24_WF02_ID`.
 | WF-03 | `Underwriter Review` | `DONE`, with `result` (Approved / Approved with loading / Declined), `loadingPct`, `revisedPremium`, `reason` | user's name |
 | WF-04 | `Approve Version` | `APPROVED` / `REJECTED`; the backend blocks approver = uploader | user's name |
 
-Open tasks are found with the task-history view (`views.taskHistory`, placeholders `Task_Name`,
-`Card_id`, `Workflow_Id`, open = `completedDate` null). The ID can be the same as `WH24_VIEW_TASKS`.
-
 ## 3. Datastores (`datastores`)
 
 | Key | Written when |
@@ -39,30 +36,43 @@ Open tasks are found with the task-history view (`views.taskHistory`, placeholde
 | `ds_policy` | The insurer uploads the policy |
 | `ds_pricing_version` | ASIB uploads a rating workbook |
 | `ds_audit_log` | Every write (one row per action) |
+| `ds_insurer` | ASIB saves an insurer's settings on Partners & insurers |
 
-## 4. Views (`views`): all reads go through these
+## 4. Views (`views`): one per source, no placeholders
 
-| Key | Returns | Filtered by (`viewPlaceholders`) |
-| --- | --- | --- |
-| `requests` | WF-01 cards | `partnerCode` + `branch` (Partner), `insurerCode` (Insurer), none (ASIB) |
-| `requestByNo` | one WF-01 card | `requestNo` |
-| `referralByRequest` | the WF-03 card for a request | `requestNo` |
-| `policies` | `ds_policy` rows | as `requests` |
-| `policyByNo` | one `ds_policy` row | `policyNo` |
-| `pricingVersions` | `ds_pricing_version` rows | none |
-| `auditLog` | `ds_audit_log` rows | none |
-| `taskHistory` | task history | `Task_Name`, `Card_id`, `Workflow_Id` |
+Each view returns **every row** and takes **no placeholders**.
 
-`viewPlaceholders` holds the placeholder **names** each view takes: `requestNo`, `policyNo`,
-`partnerCode`, `branch`, `insurerCode`. The backend also re-checks scope on every row a view
-returns, so a view that filters wrongly can never widen access.
+| Key | Source |
+| --- | --- |
+| `requests` | WF-01 cards |
+| `referrals` | WF-03 cards |
+| `quotes` | `ds_quote` |
+| `policies` | `ds_policy` |
+| `pricingVersions` | `ds_pricing_version` |
+| `auditLog` | `ds_audit_log` |
+| `insurers` | `ds_insurer` (or `.env.local` `WH24_VIEW_INSURERS`) |
+| `financeUsers` | finance users, now with a `branch` column (or `WH24_VIEW_FINANCE_USERS`) |
+| `insurerUsers` | insurer users (or `WH24_VIEW_INSURER_USERS`) |
+| `asibUsers` | `ds_asib_user` (or `WH24_VIEW_ASIB_USERS`) |
+| `taskHistory` | the existing task-history view (or `WH24_VIEW_TASKS`). It keeps its `Card_id`, `Task_Name`, `Workflow_Id` placeholders and is never cached. |
 
-`viewColumns` holds the column keys views return: `requestJson`, `cardId`, `quoteRecordId`,
-`referralCardId`, `policyJson`, `versionJson`, `versionCardId`.
+The backend handles each view as follows:
+
+- **Cache:** each view is loaded at most once every 30 seconds. Concurrent requests share one load, and failed loads are not cached.
+- **Filtering:** rows are filtered in memory by role, `partner_code` + branch, `insurer_code`, request ref, status and date range. This filtering is the security boundary: no unfiltered row leaves the backend, and an insurer never receives another insurer's quote.
+- **Invalidation:** after any write the backend makes to a datastore or workflow, that source's cached view is dropped.
+- **A single request** is read with `GET /api/workflows/{tenant}/{WF-01}/cards/{id}`, not through a view. The card ID is the number inside the request number: `IBG-2026-01234` is card 1234.
+
+`viewColumns` holds the row ID columns the views return:
+
+| Key | What |
+| --- | --- |
+| `cardId` | WF-01 / WF-03 card id (Requests and Referrals views) |
+| `recordId` | datastore record id (Policies, Pricing versions, Insurers views) |
 
 ## 5. Field keys (`fields`)
 
-Fill each design ID with the WorkHub24 field key.
+Fill each design ID with the WorkHub24 field key. Views must return the same keys as columns.
 
 - **WF-01**, sections A–F:
   - `requestNo`, `status`, `requestJson`
@@ -72,39 +82,41 @@ Fill each design ID with the WorkHub24 field key.
   - **D:** `d_insurerCode`, `d_insurerName`, `d_plan`, `d_premium`, `d_sumInsured`, `d_addOns`, `d_quoteRecordId`, `d_referralReasons`
   - **E:** `e_agreement`, `e_disagreement`, `e_consentCode`, `e_consentRound`, `e_consentResult`
   - **F:** `f_coverStart`, `f_bindingNote`, `f_policyNo`, `f_policyStart`, `f_policyEnd`, `f_policyPdf`, `f_insuranceCard`, `f_qrCode`
-- **WF-03:** `result`, `loadingPct`, `revisedPremium`, `reason`
+- **WF-03:** `requestNo` (the request ref, used to find a request's referral card), `result`, `loadingPct`, `revisedPremium`, `reason`
 - **WF-04:** `versionId`, `insurerCode`, `version`, `fileUrl`, `testResult`, `uploadedBy`, `approvedBy`, `versionJson`
 - **ds_quote:** `requestNo`, `insurerCode`, `plan`, `premium`, `validUntil`, `pricingVersion`, `breakdownJson`
 - **ds_policy:** `policyNo`, `requestNo`, `insurerCode`, `partnerCode`, `branch`, `startDate`, `endDate`, `premium`, `paymentStatus`, `policyJson`
 - **ds_pricing_version:** `versionId`, `insurerCode`, `version`, `status`, `versionJson`
 - **ds_audit_log:** `at`, `who`, `role`, `action`, `record`, `details`
+- **ds_insurer:** `code`, `name`, `active`, `pricingMethod` (API / Macro), `bindingMethod` (API / Portal), `quoteApiUrl`, `acceptReferrals`, `referralHours`
 
 `requestJson`, `policyJson`, `versionJson`, `breakdownJson`: long-text fields that hold the
-gateway's whole record. Views return it in one column, so the screens need no per-field
-mapping on read. The separate fields above are still written for WorkHub24's own steps and reports.
+gateway's whole record. Views return it in one column, so the screens need no per-field mapping
+on read. The separate fields above are still written for WorkHub24's own steps and reports.
 
 `status` values: Awaiting consent, Referred, Binding, Policy issued, Declined, Expired.
 
-## 6. `.env.local` keys and user views
+## 6. Other `.env.local` keys
 
 | Key | What |
 | --- | --- |
-| `WH24_VIEW_ASIB_USERS` | ASIB staff users view: `userCode`, `name`, `email`, `mobile`, `team`, `active`. While it is empty, ASIB cannot sign in in http mode. |
 | `WH24_WF02_ASIB_PURPOSE` | WF-02 purpose for ASIB sign-in codes (default `ASIB Sign-in`). Please confirm the option exists in WF-02. |
 | `GATEWAY_MODE` | `wh24` once everything above is in. |
 
-Finance users view: please add a **`branch`** column. Partners only see their own organisation
-**and branch**; until the column exists, every partner of an organisation shares one (empty) branch.
+Partners see only their own organisation **and branch**, so the finance users view needs its
+`branch` column.
 
 ## 7. Insurers
 
-Pricing and binding methods come from `backend/config/gateway-insurers.json`:
+Rates, excess and exclusions per insurer come from `backend/config/gateway-insurers.json`:
 
-| Insurer | Code | Pricing | Binding | Version | Rates | Policy fee |
-| --- | --- | --- | --- | --- | --- | --- |
-| Insurer A | `INSA` | Macro | Portal | `INS-A-v1` | the workbook's rates | 500 |
-| Insurer B | `INSB` | Macro | Portal | `INS-B-v1` | comprehensive +0.2 points | 750 |
-| Insurer C | `INSC` | Macro | Portal | `INS-C-v1` | comprehensive −0.1 points | 600 |
+| Insurer | Code | Version | Rates | Policy fee |
+| --- | --- | --- | --- | --- |
+| Insurer A | `INSA` | `INS-A-v1` | the workbook's rates | 500 |
+| Insurer B | `INSB` | `INS-B-v1` | comprehensive +0.2 points | 750 |
+| Insurer C | `INSC` | `INS-C-v1` | comprehensive −0.1 points | 600 |
 
-ASIB changes them on Partners & insurers (`/a/partners`). The codes must match `insurerCode`
-in the insurer users view.
+In WorkHub24 mode, these settings are read from the Insurers view and override the file:
+active, pricing method, binding method, quote API URL, referrals and referral hours. An insurer in
+`ds_insurer` with no entry in the file has no rates and is not priced. Codes must match
+`insurerCode` in the insurer users view.

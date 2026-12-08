@@ -1,5 +1,5 @@
 {
-  "_comment": "WorkHub24 IDs and field keys for the gateway (GATEWAY_MODE=wh24). Every TODO_FROM_REN is filled in by Ren once the workflows and datastores exist; the backend refuses to start in wh24 mode while any remain. Task names must match WorkHub24 exactly. requestJson / policyJson / versionJson are long-text fields holding the gateway's full record, so views can return it in one column.",
+  "_comment": "WorkHub24 IDs and field keys for the gateway (GATEWAY_MODE=wh24). Every TODO_FROM_REN is filled in by Ren; the backend refuses to start in wh24 mode while any remain. Reads: one view per source, each returning every row (no placeholders); the backend caches each view for 30 s and filters in memory by role, partner + branch, insurer, request, status and date. A single request is read with GET card by ID. The user, insurer and task-history views may instead come from .env.local (WH24_VIEW_FINANCE_USERS, WH24_VIEW_INSURER_USERS, WH24_VIEW_ASIB_USERS, WH24_VIEW_INSURERS, WH24_VIEW_TASKS). Task names must match WorkHub24 exactly. requestJson / policyJson / versionJson are long-text fields holding the gateway full record.",
   "workflows": {
     "WF-01": "TODO_FROM_REN",
     "WF-03": "TODO_FROM_REN",
@@ -9,33 +9,25 @@
     "ds_quote": "TODO_FROM_REN",
     "ds_policy": "TODO_FROM_REN",
     "ds_pricing_version": "TODO_FROM_REN",
-    "ds_audit_log": "TODO_FROM_REN"
+    "ds_audit_log": "TODO_FROM_REN",
+    "ds_insurer": "TODO_FROM_REN"
   },
   "views": {
-    "taskHistory": "TODO_FROM_REN",
     "requests": "TODO_FROM_REN",
-    "requestByNo": "TODO_FROM_REN",
-    "referralByRequest": "TODO_FROM_REN",
+    "referrals": "TODO_FROM_REN",
+    "quotes": "TODO_FROM_REN",
     "policies": "TODO_FROM_REN",
-    "policyByNo": "TODO_FROM_REN",
     "pricingVersions": "TODO_FROM_REN",
-    "auditLog": "TODO_FROM_REN"
-  },
-  "viewPlaceholders": {
-    "requestNo": "TODO_FROM_REN",
-    "policyNo": "TODO_FROM_REN",
-    "partnerCode": "TODO_FROM_REN",
-    "branch": "TODO_FROM_REN",
-    "insurerCode": "TODO_FROM_REN"
+    "auditLog": "TODO_FROM_REN",
+    "insurers": "TODO_FROM_REN",
+    "financeUsers": "TODO_FROM_REN",
+    "insurerUsers": "TODO_FROM_REN",
+    "asibUsers": "TODO_FROM_REN",
+    "taskHistory": "TODO_FROM_REN"
   },
   "viewColumns": {
-    "requestJson": "TODO_FROM_REN",
     "cardId": "TODO_FROM_REN",
-    "quoteRecordId": "TODO_FROM_REN",
-    "referralCardId": "TODO_FROM_REN",
-    "policyJson": "TODO_FROM_REN",
-    "versionJson": "TODO_FROM_REN",
-    "versionCardId": "TODO_FROM_REN"
+    "recordId": "TODO_FROM_REN"
   },
   "tasks": {
     "WF-01": {
@@ -43,8 +35,12 @@
       "binding": "Binding Approval",
       "upload": "Awaiting Policy Upload"
     },
-    "WF-03": { "review": "Underwriter Review" },
-    "WF-04": { "approve": "Approve Version" }
+    "WF-03": {
+      "review": "Underwriter Review"
+    },
+    "WF-04": {
+      "approve": "Approve Version"
+    }
   },
   "fields": {
     "WF-01": {
@@ -95,6 +91,7 @@
       "f_qrCode": "TODO_FROM_REN"
     },
     "WF-03": {
+      "requestNo": "TODO_FROM_REN",
       "result": "TODO_FROM_REN",
       "loadingPct": "TODO_FROM_REN",
       "revisedPremium": "TODO_FROM_REN",
@@ -145,6 +142,16 @@
       "action": "TODO_FROM_REN",
       "record": "TODO_FROM_REN",
       "details": "TODO_FROM_REN"
+    },
+    "ds_insurer": {
+      "code": "TODO_FROM_REN",
+      "name": "TODO_FROM_REN",
+      "active": "TODO_FROM_REN",
+      "pricingMethod": "TODO_FROM_REN",
+      "bindingMethod": "TODO_FROM_REN",
+      "quoteApiUrl": "TODO_FROM_REN",
+      "acceptReferrals": "TODO_FROM_REN",
+      "referralHours": "TODO_FROM_REN"
     }
   }
 }
