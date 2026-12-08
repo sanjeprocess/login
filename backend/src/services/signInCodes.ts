@@ -1,3 +1,4 @@
+import { config } from '../config.js';
 import { MAX_TASK_WAIT_MS, type WorkHub24Client } from '../wh24/client.js';
 import { formatSmsMobile } from '../wh24/mobileFormat.js';
 import type { DirectoryUser } from './users.js';
@@ -7,7 +8,9 @@ export const WF02_RESULT_TASK = 'Awaiting Verification';
 
 export type Wf02Result = 'Verified' | 'Failed' | 'Expired';
 
-export function wf02Purpose(role: DirectoryUser['role']): 'Finance User Sign-in' | 'Insurer Sign-in' {
+export function wf02Purpose(role: DirectoryUser['role']): string {
+  // ASIB staff: the WF-02 purpose value is TODO_FROM_REN (WH24_WF02_ASIB_PURPOSE) until Ren confirms the option.
+  if (role === 'asib') return config.WH24_WF02_ASIB_PURPOSE;
   return role === 'finance' ? 'Finance User Sign-in' : 'Insurer Sign-in';
 }
 

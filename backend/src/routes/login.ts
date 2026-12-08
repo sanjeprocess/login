@@ -10,6 +10,7 @@ import {
   takeExpiredChallengeCard
 } from '../auth/loginChallenges.js';
 import { OTP_WINDOW_MS } from '../auth/otpService.js';
+import { config } from '../config.js';
 import { activeSession, bearerToken, clearSession, issueSession } from '../auth/sessionService.js';
 import { createSignInCodeCard } from '../services/signInCodes.js';
 import type { Wf02ResultTracker } from '../services/wf02Results.js';
@@ -22,6 +23,7 @@ import {
   type UserView
 } from '../services/users.js';
 import type { WorkHub24Client } from '../wh24/client.js';
+import { HttpWorkHub24Client } from '../wh24/httpClient.js';
 
 /**
  * Front-door sign-in (the /login page): User ID or mobile, code by SMS through OUR WF-02.
@@ -37,10 +39,21 @@ export function safeNext(value: unknown): string | undefined {
   return value;
 }
 
-/** next decides which users view to search: /insurer... -> insurer users, any other path -> finance users. */
-export function viewsForNext(next: string | undefined): UserView[] {
-  if (next === undefined) return ['ds_finance_user', 'ds_insurer_user'];
-  return /^\/insurer(?:[/?#]|$)/.test(next) ? ['ds_insurer_user'] : ['ds_finance_user'];
+/** ASIB users can sign in with the fake directory, or once Ren's ASIB users view is configured. */
+export function asibViewAvailable(client: WorkHub24Client): boolean {
+  return !(client instanceof HttpWorkHub24Client) || Boolean(config.WH24_VIEW_ASIB_USERS);
+}
+
+/**
+ * next decides which users view to search: /insurer... or /i/... -> insurer users, /a/... -> ASIB
+ * users, any other path -> finance users (Partner). No next: every list.
+ */
+export function viewsForNext(next: string | undefined, asib = true): UserView[] {
+  const asibViews: UserView[] = asib ? ['ds_asib_user'] : [];
+  if (next === undefined) return ['ds_finance_user', 'ds_insurer_user', ...asibViews];
+  if (/^\/(?:insurer|i)(?:[/?#]|$)/.test(next)) return ['ds_insurer_user'];
+  if (/^\/a(?:[/?#]|$)/.test(next)) return asibViews;
+  return ['ds_finance_user'];
 }
 
 const requestOtpSchema = z.object({
@@ -78,7 +91,13 @@ export function maskedPhone(mobile: string): string {
 }
 
 function signInPurpose(role: DirectoryUser['role']) {
-  return role === 'finance' ? 'finance_signin' : 'insurer_signin';
+  return role === 'finance' ? 'finance_signin' : role === 'asib' ? 'asib_signin' : 'insurer_signin';
+}
+
+function roleFields(user: { role: DirectoryUser['role']; partner?: string; branch?: string; insurer?: string; department?: string; team?: string }) {
+  if (user.role === 'finance') return { partner: user.partner, branch: user.branch };
+  if (user.role === 'insurer') return { insurer: user.insurer };
+  return { team: user.team ?? user.department };
 }
 
 function publicUser(user: DirectoryUser) {
@@ -88,7 +107,7 @@ function publicUser(user: DirectoryUser) {
     role: user.role,
     name: user.name,
     email: user.email,
-    ...(user.role === 'finance' ? { partner: user.partner } : { insurer: user.insurer })
+    ...roleFields(user)
   };
 }
 
@@ -107,7 +126,7 @@ export function createLoginRoutes(wh24Client: WorkHub24Client, wf02Results: Wf02
         : Boolean(wanted) && normalizeMobile94(row.mobile) === wanted;
 
       const found: { view: UserView; row: Record<string, unknown> }[] = [];
-      for (const view of viewsForNext(next)) {
+      for (const view of viewsForNext(next, asibViewAvailable(wh24Client))) {
         const row = await findActiveUserRow(wh24Client, view, matches, mode === 'emp' ? 'User ID' : 'mobile');
         if (row) found.push({ view, row });
       }
@@ -199,7 +218,7 @@ export function createLoginRoutes(wh24Client: WorkHub24Client, wf02Results: Wf02
       role: user.role,
       name: user.name,
       email: user.email,
-      ...(user.role === 'finance' ? { partner: user.partner } : { insurer: user.insurer }),
+      ...roleFields(user),
       expiresInSeconds: Math.max(0, Math.round((session.expiresAt - Date.now()) / 1000))
     });
   });

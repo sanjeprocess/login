@@ -1,0 +1,150 @@
+{
+  "_comment": "WorkHub24 IDs and field keys for the gateway (GATEWAY_MODE=wh24). Every TODO_FROM_REN is filled in by Ren once the workflows and datastores exist; the backend refuses to start in wh24 mode while any remain. Task names must match WorkHub24 exactly. requestJson / policyJson / versionJson are long-text fields holding the gateway's full record, so views can return it in one column.",
+  "workflows": {
+    "WF-01": "TODO_FROM_REN",
+    "WF-03": "TODO_FROM_REN",
+    "WF-04": "TODO_FROM_REN"
+  },
+  "datastores": {
+    "ds_quote": "TODO_FROM_REN",
+    "ds_policy": "TODO_FROM_REN",
+    "ds_pricing_version": "TODO_FROM_REN",
+    "ds_audit_log": "TODO_FROM_REN"
+  },
+  "views": {
+    "taskHistory": "TODO_FROM_REN",
+    "requests": "TODO_FROM_REN",
+    "requestByNo": "TODO_FROM_REN",
+    "referralByRequest": "TODO_FROM_REN",
+    "policies": "TODO_FROM_REN",
+    "policyByNo": "TODO_FROM_REN",
+    "pricingVersions": "TODO_FROM_REN",
+    "auditLog": "TODO_FROM_REN"
+  },
+  "viewPlaceholders": {
+    "requestNo": "TODO_FROM_REN",
+    "policyNo": "TODO_FROM_REN",
+    "partnerCode": "TODO_FROM_REN",
+    "branch": "TODO_FROM_REN",
+    "insurerCode": "TODO_FROM_REN"
+  },
+  "viewColumns": {
+    "requestJson": "TODO_FROM_REN",
+    "cardId": "TODO_FROM_REN",
+    "quoteRecordId": "TODO_FROM_REN",
+    "referralCardId": "TODO_FROM_REN",
+    "policyJson": "TODO_FROM_REN",
+    "versionJson": "TODO_FROM_REN",
+    "versionCardId": "TODO_FROM_REN"
+  },
+  "tasks": {
+    "WF-01": {
+      "consent": "Awaiting OTP Verification",
+      "binding": "Binding Approval",
+      "upload": "Awaiting Policy Upload"
+    },
+    "WF-03": { "review": "Underwriter Review" },
+    "WF-04": { "approve": "Approve Version" }
+  },
+  "fields": {
+    "WF-01": {
+      "requestNo": "TODO_FROM_REN",
+      "status": "TODO_FROM_REN",
+      "requestJson": "TODO_FROM_REN",
+      "a_partnerCode": "TODO_FROM_REN",
+      "a_partnerName": "TODO_FROM_REN",
+      "a_branch": "TODO_FROM_REN",
+      "a_createdBy": "TODO_FROM_REN",
+      "a_product": "TODO_FROM_REN",
+      "a_policyType": "TODO_FROM_REN",
+      "b_customerName": "TODO_FROM_REN",
+      "b_customerNic": "TODO_FROM_REN",
+      "b_customerMobile": "TODO_FROM_REN",
+      "b_customerEmail": "TODO_FROM_REN",
+      "b_customerAddress": "TODO_FROM_REN",
+      "c_vehicleCategory": "TODO_FROM_REN",
+      "c_make": "TODO_FROM_REN",
+      "c_model": "TODO_FROM_REN",
+      "c_year": "TODO_FROM_REN",
+      "c_value": "TODO_FROM_REN",
+      "c_usage": "TODO_FROM_REN",
+      "c_registrationNo": "TODO_FROM_REN",
+      "c_chassisNo": "TODO_FROM_REN",
+      "c_engineNo": "TODO_FROM_REN",
+      "c_financeRef": "TODO_FROM_REN",
+      "d_insurerCode": "TODO_FROM_REN",
+      "d_insurerName": "TODO_FROM_REN",
+      "d_plan": "TODO_FROM_REN",
+      "d_premium": "TODO_FROM_REN",
+      "d_sumInsured": "TODO_FROM_REN",
+      "d_addOns": "TODO_FROM_REN",
+      "d_quoteRecordId": "TODO_FROM_REN",
+      "d_referralReasons": "TODO_FROM_REN",
+      "e_agreement": "TODO_FROM_REN",
+      "e_disagreement": "TODO_FROM_REN",
+      "e_consentCode": "TODO_FROM_REN",
+      "e_consentRound": "TODO_FROM_REN",
+      "e_consentResult": "TODO_FROM_REN",
+      "f_coverStart": "TODO_FROM_REN",
+      "f_bindingNote": "TODO_FROM_REN",
+      "f_policyNo": "TODO_FROM_REN",
+      "f_policyStart": "TODO_FROM_REN",
+      "f_policyEnd": "TODO_FROM_REN",
+      "f_policyPdf": "TODO_FROM_REN",
+      "f_insuranceCard": "TODO_FROM_REN",
+      "f_qrCode": "TODO_FROM_REN"
+    },
+    "WF-03": {
+      "result": "TODO_FROM_REN",
+      "loadingPct": "TODO_FROM_REN",
+      "revisedPremium": "TODO_FROM_REN",
+      "reason": "TODO_FROM_REN"
+    },
+    "WF-04": {
+      "versionId": "TODO_FROM_REN",
+      "insurerCode": "TODO_FROM_REN",
+      "version": "TODO_FROM_REN",
+      "fileUrl": "TODO_FROM_REN",
+      "testResult": "TODO_FROM_REN",
+      "uploadedBy": "TODO_FROM_REN",
+      "approvedBy": "TODO_FROM_REN",
+      "versionJson": "TODO_FROM_REN"
+    },
+    "ds_quote": {
+      "requestNo": "TODO_FROM_REN",
+      "insurerCode": "TODO_FROM_REN",
+      "plan": "TODO_FROM_REN",
+      "premium": "TODO_FROM_REN",
+      "validUntil": "TODO_FROM_REN",
+      "pricingVersion": "TODO_FROM_REN",
+      "breakdownJson": "TODO_FROM_REN"
+    },
+    "ds_policy": {
+      "policyNo": "TODO_FROM_REN",
+      "requestNo": "TODO_FROM_REN",
+      "insurerCode": "TODO_FROM_REN",
+      "partnerCode": "TODO_FROM_REN",
+      "branch": "TODO_FROM_REN",
+      "startDate": "TODO_FROM_REN",
+      "endDate": "TODO_FROM_REN",
+      "premium": "TODO_FROM_REN",
+      "paymentStatus": "TODO_FROM_REN",
+      "policyJson": "TODO_FROM_REN"
+    },
+    "ds_pricing_version": {
+      "versionId": "TODO_FROM_REN",
+      "insurerCode": "TODO_FROM_REN",
+      "version": "TODO_FROM_REN",
+      "status": "TODO_FROM_REN",
+      "versionJson": "TODO_FROM_REN"
+    },
+    "ds_audit_log": {
+      "at": "TODO_FROM_REN",
+      "who": "TODO_FROM_REN",
+      "role": "TODO_FROM_REN",
+      "action": "TODO_FROM_REN",
+      "record": "TODO_FROM_REN",
+      "details": "TODO_FROM_REN"
+    }
+  }
+}

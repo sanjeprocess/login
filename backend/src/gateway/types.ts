@@ -1,0 +1,207 @@
+import type { QuoteBreakdown } from './insurers/adapter.js';
+import type { AddOnCode, MotorRates, PlanCode, PolicyType, Usage } from './pricing/motorRating.js';
+
+/** WF-01 status values (the card's status field). "Quoting" is a priced quote not yet submitted. */
+export type RequestStatus = 'Quoting' | 'Awaiting consent' | 'Referred' | 'Binding' | 'Policy issued' | 'Declined' | 'Expired';
+
+export type GatewayRole = 'finance' | 'insurer' | 'asib';
+
+/** Who may see what: partners their organisation and branch, insurers their own insurer_code, ASIB everything. */
+export type Scope =
+  | { kind: 'partner'; partnerCode: string; branch: string }
+  | { kind: 'insurer'; insurerCode: string }
+  | { kind: 'asib' };
+
+export interface Actor {
+  userCode: string;
+  name: string;
+  role: GatewayRole;
+}
+
+export interface QuoteRequestInput {
+  policyType: PolicyType;
+  /** Design label, e.g. "Motor car". */
+  category: string;
+  make: string;
+  model: string;
+  year: number;
+  value: number;
+  driverAge: number;
+  usage: Usage;
+  claimsLast3Years: number;
+  addOns: AddOnCode[];
+  /** The 5 pre-qualification answers (true = Yes). */
+  prequal: boolean[];
+}
+
+export interface Customer {
+  name: string;
+  nic: string;
+  mobile: string;
+  email?: string;
+  address: string;
+}
+
+export interface VehicleIds {
+  registrationNo: string;
+  chassisNo: string;
+  engineNo: string;
+}
+
+export interface FinanceDetails {
+  reference: string;
+  facilityAmount?: number;
+}
+
+export interface TimelineEvent {
+  key: string;
+  label: string;
+  at: string;
+  by?: string;
+  detail?: string;
+}
+
+export interface StoredDocument {
+  kind: 'policy' | 'card' | 'qr' | 'other';
+  name: string;
+  size: number;
+  url: string;
+  uploadedAt: string;
+  uploadedBy: string;
+}
+
+export interface Referral {
+  source: 'rules' | 'customer';
+  reasons: string[];
+  disagreement?: string;
+  referredAt: string;
+  dueBy: string;
+  decision?: 'Approved' | 'Approved with loading' | 'Declined';
+  loadingPct?: number;
+  revisedPremium?: number;
+  reason?: string;
+  decidedBy?: string;
+  decidedAt?: string;
+}
+
+export interface Consent {
+  maskedMobile: string;
+  /** Code rounds sent so far (a round ends after 3 wrong attempts). */
+  rounds: number;
+  attemptsLeft: number;
+  sentAt?: string;
+  verifiedAt?: string;
+  result?: 'Verified' | 'Failed';
+}
+
+export interface Binding {
+  decision: 'Approved' | 'Rejected';
+  coverStart: string;
+  note?: string;
+  by: string;
+  at: string;
+}
+
+export interface GatewayRequest {
+  requestNo: string;
+  /** WF-01 card id (WorkHub24 mode). */
+  cardId?: string;
+  /** ds_quote record id (WorkHub24 mode). */
+  quoteRecordId?: string;
+  /** WF-03 card id once the request is referred (WorkHub24 mode, found through a view). */
+  referralCardId?: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: { userCode: string; name: string };
+  partnerCode: string;
+  partnerName: string;
+  branch: string;
+  product: 'Motor';
+  policyType: PolicyType;
+  prequal: boolean[];
+  driverAge: number;
+  claimsLast3Years: number;
+  vehicle: { category: string; make: string; model: string; year: number; value: number; usage: Usage } & VehicleIds;
+  customer: Customer;
+  finance: FinanceDetails;
+  /** The chosen insurer and plan: the ONLY quote stored (insurers never see a comparison). */
+  quote: QuoteBreakdown;
+  addOns: AddOnCode[];
+  agreement: 'Yes' | 'No';
+  status: RequestStatus;
+  referral?: Referral;
+  consent: Consent;
+  binding?: Binding;
+  policyNo?: string;
+  timeline: TimelineEvent[];
+  documents: StoredDocument[];
+}
+
+export interface Policy {
+  policyNo: string;
+  /** ds_policy record id (WorkHub24 mode). */
+  recordId?: string;
+  requestNo: string;
+  insurerCode: string;
+  insurerName: string;
+  partnerCode: string;
+  partnerName: string;
+  branch: string;
+  customerName: string;
+  vehicle: string;
+  registrationNo: string;
+  plan: string;
+  planCode: PlanCode;
+  premium: number;
+  sumInsured: number | null;
+  excess: number;
+  addOns: string[];
+  startDate: string;
+  endDate: string;
+  paymentStatus: 'Payment pending' | 'Paid' | 'Overdue';
+  paymentDue: string;
+  documents: StoredDocument[];
+  issuedAt: string;
+  issuedBy: string;
+}
+
+export type PricingVersionStatus = 'Testing' | 'Failed' | 'Live' | 'Rejected' | 'Retired';
+
+export interface PricingTestCase {
+  name: string;
+  final: number;
+  expectedFinal?: number;
+  refer: boolean;
+  expectedRefer: boolean;
+  passed: boolean;
+  changePct?: number;
+}
+
+export interface PricingVersion {
+  id: string;
+  cardId?: string;
+  /** ds_pricing_version record id (WorkHub24 mode). */
+  recordId?: string;
+  insurerCode: string;
+  insurerName: string;
+  version: string;
+  fileName: string;
+  fileUrl?: string;
+  uploadedBy: { userCode: string; name: string };
+  uploadedAt: string;
+  rates: MotorRates;
+  test: { passed: number; failed: number; total: number; largestChange: string; cases: PricingTestCase[] };
+  status: PricingVersionStatus;
+  approvedBy?: { userCode: string; name: string };
+  approvedAt?: string;
+  comment?: string;
+}
+
+export interface AuditEntry {
+  at: string;
+  who: string;
+  role: string;
+  action: string;
+  record: string;
+  details: string;
+}

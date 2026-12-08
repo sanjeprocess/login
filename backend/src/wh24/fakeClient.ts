@@ -28,7 +28,18 @@ export class FakeWorkHub24Client implements WorkHub24Client {
         mobile: '+94770000001',
         name: 'Nadeesha Fernando',
         partnerCode: 'FP-01',
+        branch: 'Colombo 02',
         userCode: 'FU-01'
+      },
+      {
+        active: 'Yes',
+        email: 'kamal.w@northgate.lk',
+        iD: 2,
+        mobile: '+94770000006',
+        name: 'Kamal Wijeratne',
+        partnerCode: 'FP-01',
+        branch: 'Kandy City',
+        userCode: 'FU-02'
       }
     ]);
 
@@ -42,7 +53,22 @@ export class FakeWorkHub24Client implements WorkHub24Client {
         mobile: '+94770000002',
         name: 'Dilani Wickramasinghe',
         userCode: 'IU-01'
+      },
+      {
+        active: 'Yes',
+        email: 'dilan.j@insurer-b.lk',
+        iD: 2,
+        insurerCode: 'INSB',
+        mobile: '+94770000005',
+        name: 'Dilan Jayasuriya',
+        userCode: 'IU-02'
       }
+    ]);
+
+    // ASIB staff (gateway v2). Two people, so the two-person pricing approval can be tested.
+    this.datastores.set('ds_asib_user', [
+      { active: 'Yes', email: 'shehani.w@asib.lk', iD: 1, mobile: '+94770000003', name: 'Shehani Wickramasinghe', team: 'Motor desk', userCode: 'AU-01' },
+      { active: 'Yes', email: 'ravindu.k@asib.lk', iD: 2, mobile: '+94770000004', name: 'Ravindu Kumarasinghe', team: 'Desk', userCode: 'AU-02' }
     ]);
 
     this.datastores.set('ds_insurer', [

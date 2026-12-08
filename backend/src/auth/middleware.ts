@@ -8,7 +8,12 @@ import type { SessionUser } from '../types.js';
  * A live session of the given role. Sessions are app-wide (email link or /login sign-in), so this
  * checks the role only; each screen route then checks the request (services/requestAccess.ts).
  */
-export function requireSession(role: 'finance' | 'insurer') {
+export function requireSession(role: SessionUser['role']) {
+  return requireRole(role);
+}
+
+/** A live session with one of these roles (gateway screens: Partner = finance, Insurer, ASIB). */
+export function requireRole(...roles: SessionUser['role'][]) {
   return (req: Request, _res: Response, next: NextFunction) => {
     if (!getSessionFromAuthorization(req.headers.authorization)) {
       return next(new ApiError('SESSION_EXPIRED', 'Session expired or missing.'));
@@ -17,7 +22,7 @@ export function requireSession(role: 'finance' | 'insurer') {
     if (!session) {
       return next(new ApiError('SESSION_EXPIRED', 'Session expired or invalid.'));
     }
-    if (session.user.role !== role) {
+    if (!roles.includes(session.user.role)) {
       return next(new ApiError('NOT_AUTHORISED', 'You are not authorised for this action.'));
     }
     (req as Request & { session?: unknown }).session = session;

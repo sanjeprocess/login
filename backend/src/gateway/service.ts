@@ -1,0 +1,673 @@
+import crypto from 'node:crypto';
+
+import { ApiError } from '../errors.js';
+import { normalizeMobile94 } from '../services/users.js';
+import type { QuoteBreakdown } from './insurers/adapter.js';
+import { InsurerNotConfiguredError } from './insurers/apiAdapter.js';
+import type { InsurerRegistry } from './insurers/registry.js';
+import {
+  adjustRates,
+  BASE_MOTOR_RATES,
+  DESIGN_CATEGORIES,
+  PLAN_NAMES,
+  rateMotor,
+  referralReasons,
+  sriLankaDate,
+  type MotorRates,
+  type PlanCode,
+  type RatingInput
+} from './pricing/motorRating.js';
+import type { GatewayStore } from './store.js';
+import { inScope, policyOwner, requestOwner } from './store.js';
+import type {
+  Actor,
+  Customer,
+  FinanceDetails,
+  GatewayRequest,
+  Policy,
+  PricingTestCase,
+  PricingVersion,
+  QuoteRequestInput,
+  RequestStatus,
+  Scope,
+  StoredDocument,
+  VehicleIds
+} from './types.js';
+
+export const PLANS: PlanCode[] = ['COMP', 'TPFT', 'TP'];
+export const PREQUAL_QUESTIONS = [
+  'The driver holds a valid driving licence',
+  'The vehicle is used only as stated, not for hire',
+  'The vehicle is 15 years old or less',
+  'All drivers are 25 or older',
+  'No claims in the last 3 years'
+];
+export const CONSENT_WINDOW_MS = 5 * 60 * 1000;
+export const CONSENT_ATTEMPTS = 3;
+export const CONSENT_ROUNDS = 3;
+
+const ROLE_LABEL = { finance: 'Partner', insurer: 'Insurer', asib: 'ASIB' } as const;
+
+export interface PriceResult {
+  quoteDate: string;
+  stopped: boolean;
+  stopReasons: string[];
+  referReasons: string[];
+  quotes: QuoteBreakdown[];
+  unavailable: { insurerCode: string; insurerName: string; reason: string }[];
+}
+
+export interface SubmitInput {
+  quote: QuoteRequestInput;
+  choice: { insurerCode: string; plan: PlanCode };
+  customer: Customer;
+  vehicle: VehicleIds;
+  finance: FinanceDetails;
+  agreement: 'Yes' | 'No';
+  disagreement?: string;
+}
+
+export interface UploadedFile {
+  originalName: string;
+  size: number;
+  url: string;
+}
+
+/** "+94 76 ••• 2209": network code and last 4 digits only. */
+export function maskMobile(mobile: string): string {
+  const d = normalizeMobile94(mobile);
+  return `+94 ${d.slice(2, 4)} ••• ${d.slice(-4)}`;
+}
+
+/** Inputs the rating needs, from the wizard's answers. */
+export function ratingInput(q: QuoteRequestInput, plan: PlanCode, quoteDate: string): RatingInput {
+  const category = DESIGN_CATEGORIES[q.category];
+  if (!category) throw new ApiError('VALIDATION', 'Choose a vehicle category.', { fields: { category: 'Choose a vehicle category.' } });
+  return {
+    category,
+    plan,
+    policyType: q.policyType,
+    usage: q.usage,
+    yearOfManufacture: q.year,
+    vehicleValue: q.value,
+    driverAge: q.driverAge,
+    claimsLast3Years: q.claimsLast3Years,
+    addOns: q.addOns,
+    quoteDate
+  };
+}
+
+/** Pre-qualification: No to Q1 or Q2 stops the quote; No to Q3–Q5 refers it. */
+export function prequalOutcome(answers: boolean[]) {
+  const stopReasons = [0, 1].filter((i) => answers[i] === false).map((i) => `"${PREQUAL_QUESTIONS[i]}" was answered No.`);
+  const referReasons = [2, 3, 4].filter((i) => answers[i] === false).map((i) => `"${PREQUAL_QUESTIONS[i]}" was answered No.`);
+  return { stopped: stopReasons.length > 0, stopReasons, referReasons };
+}
+
+interface ConsentCode {
+  hash: string;
+  salt: string;
+  expiresAt: number;
+}
+
+const hashCode = (salt: string, code: string) => crypto.createHash('sha256').update(`${salt}:${code}`).digest('hex');
+
+/** Pricing test set: the two unit-test cases plus 10 generated cases. */
+export function pricingTestSet(quoteDate = '2026-12-08'): { name: string; input: RatingInput; expectedFinal?: number }[] {
+  const fixed = [
+    {
+      name: 'Private Car COMP 2019, LKR 8.0M, driver 34, no claims, SRCC+TERR+PA',
+      input: { category: 'Private Car', plan: 'COMP', policyType: 'Individual', usage: 'Private', yearOfManufacture: 2019, vehicleValue: 8_000_000, driverAge: 34, claimsLast3Years: 0, addOns: ['SRCC', 'TERR', 'PA'], quoteDate } as RatingInput,
+      expectedFinal: 240_565
+    },
+    {
+      name: 'Private Car COMP 2008, LKR 8.0M, driver 22, 2 claims (refer)',
+      input: { category: 'Private Car', plan: 'COMP', policyType: 'Individual', usage: 'Private', yearOfManufacture: 2008, vehicleValue: 8_000_000, driverAge: 22, claimsLast3Years: 2, addOns: [], quoteDate } as RatingInput
+    }
+  ];
+  const categories = Object.keys(BASE_MOTOR_RATES.categories) as RatingInput['category'][];
+  const generated = Array.from({ length: 10 }, (_, i) => {
+    const input: RatingInput = {
+      category: categories[i % categories.length],
+      plan: PLANS[i % 3],
+      policyType: i % 4 === 3 ? 'Corporate' : 'Individual',
+      usage: i % 3 === 2 ? 'Business' : 'Private',
+      yearOfManufacture: 2026 - [1, 4, 7, 9, 12, 14, 17, 3, 6, 11][i],
+      vehicleValue: [450_000, 1_200_000, 2_800_000, 3_900_000, 6_500_000, 8_000_000, 11_500_000, 18_000_000, 26_000_000, 34_000_000][i],
+      driverAge: [19, 23, 28, 34, 41, 47, 52, 58, 63, 30][i],
+      claimsLast3Years: i % 3,
+      addOns: i % 2 === 0 ? ['SRCC', 'FLOOD'] : [],
+      quoteDate
+    };
+    return { name: `Generated ${i + 1}: ${input.category} ${input.plan} ${input.yearOfManufacture}`, input };
+  });
+  return [...fixed, ...generated];
+}
+
+export function runPricingTest(rates: MotorRates, live: MotorRates) {
+  const exactRates = JSON.stringify(rates) === JSON.stringify(BASE_MOTOR_RATES);
+  let largest = { pct: 0, name: '' };
+  const cases: PricingTestCase[] = pricingTestSet().map(({ name, input, expectedFinal }) => {
+    const result = rateMotor(input, rates);
+    const before = rateMotor(input, live);
+    const expectedRefer = referralReasons(input).length > 0;
+    const changePct = before.final ? Math.round(((result.final - before.final) / before.final) * 1000) / 10 : 0;
+    if (Math.abs(changePct) > Math.abs(largest.pct)) largest = { pct: changePct, name: `${input.category}, ${PLAN_NAMES[input.plan]}` };
+    const sane = Number.isInteger(result.final) && result.final > 0 && result.taxes >= 0;
+    const exact = exactRates && expectedFinal !== undefined ? result.final === expectedFinal : true;
+    return { name, final: result.final, expectedFinal: exactRates ? expectedFinal : undefined, refer: result.referral.refer, expectedRefer, passed: sane && exact && result.referral.refer === expectedRefer, changePct };
+  });
+  const passed = cases.filter((c) => c.passed).length;
+  return {
+    passed,
+    failed: cases.length - passed,
+    total: cases.length,
+    largestChange: largest.name ? `${largest.pct > 0 ? '+' : ''}${largest.pct}% for ${largest.name}` : 'No change',
+    cases
+  };
+}
+
+export class GatewayService {
+  private readonly codes = new Map<string, ConsentCode>();
+  private readonly now: () => Date;
+  private readonly codeGenerator: () => string;
+
+  constructor(
+    readonly store: GatewayStore,
+    readonly registry: InsurerRegistry,
+    options: { now?: () => Date; codeGenerator?: () => string } = {}
+  ) {
+    this.now = options.now ?? (() => new Date());
+    this.codeGenerator = options.codeGenerator ?? (() => String(crypto.randomInt(100000, 999999)));
+  }
+
+  private iso() {
+    return this.now().toISOString();
+  }
+
+  private async audit(actor: Actor | 'System', action: string, record: string, details: string) {
+    await this.store.audit({
+      at: this.iso(),
+      who: actor === 'System' ? 'System' : actor.name,
+      role: actor === 'System' ? '—' : ROLE_LABEL[actor.role],
+      action,
+      record,
+      details
+    });
+  }
+
+  private event(request: GatewayRequest, key: string, label: string, by?: string, detail?: string) {
+    request.timeline.push({ key, label, at: this.iso(), by, detail });
+    request.updatedAt = this.iso();
+  }
+
+  // ---------- Pricing ----------
+
+  async price(q: QuoteRequestInput): Promise<PriceResult> {
+    const quoteDate = sriLankaDate(this.now());
+    const pre = prequalOutcome(q.prequal);
+    if (pre.stopped) return { quoteDate, ...pre, quotes: [], unavailable: [] };
+
+    const quotes: QuoteBreakdown[] = [];
+    const unavailable: PriceResult['unavailable'] = [];
+    for (const insurer of this.registry.active()) {
+      for (const plan of PLANS) {
+        try {
+          const quote = await this.registry.pricingAdapter(insurer.code).price(ratingInput(q, plan, quoteDate));
+          const reasons = [...quote.referral.reasons, ...pre.referReasons.filter((r) => !quote.referral.reasons.includes(r))];
+          quotes.push({ ...quote, referral: { refer: reasons.length > 0, reasons } });
+        } catch (error) {
+          if (!(error instanceof InsurerNotConfiguredError)) throw error;
+          if (!unavailable.some((u) => u.insurerCode === insurer.code)) unavailable.push({ insurerCode: insurer.code, insurerName: insurer.name, reason: error.message });
+        }
+      }
+    }
+    quotes.sort((a, b) => a.final - b.final);
+    return { quoteDate, ...pre, quotes, unavailable };
+  }
+
+  // ---------- Submit (WF-01) ----------
+
+  async submit(actor: Actor, partner: { partnerCode: string; partnerName: string; branch: string }, input: SubmitInput) {
+    const priced = await this.price(input.quote);
+    if (priced.stopped) throw new ApiError('VALIDATION', priced.stopReasons[0] ?? 'This quote was stopped at pre-qualification.');
+    // Never trust a premium from the browser: the chosen quote is priced again here.
+    const quote = priced.quotes.find((q) => q.insurerCode === input.choice.insurerCode && q.plan === input.choice.plan);
+    if (!quote) throw new ApiError('VALIDATION', 'That insurer and plan is not available for this vehicle.');
+    if (!/^947\d{8}$/.test(normalizeMobile94(input.customer.mobile))) {
+      throw new ApiError('VALIDATION', 'Enter a Sri Lankan mobile number.', { fields: { mobile: 'Enter a Sri Lankan mobile number, e.g. 076 118 2209.' } });
+    }
+
+    const at = this.iso();
+    const byCustomer = input.agreement === 'No';
+    const insurer = this.registry.get(quote.insurerCode);
+    const referral = byCustomer || quote.referral.refer
+      ? {
+          source: byCustomer ? ('customer' as const) : ('rules' as const),
+          reasons: byCustomer ? ['Customer did not agree to the quotation'] : quote.referral.reasons,
+          disagreement: byCustomer ? input.disagreement ?? '' : undefined,
+          referredAt: at,
+          dueBy: new Date(this.now().getTime() + (insurer?.referralHours ?? 4) * 3600_000).toISOString()
+        }
+      : undefined;
+    const status: RequestStatus = byCustomer ? 'Referred' : 'Awaiting consent';
+
+    const draft: Omit<GatewayRequest, 'requestNo'> = {
+      createdAt: at,
+      updatedAt: at,
+      createdBy: { userCode: actor.userCode, name: actor.name },
+      ...partner,
+      product: 'Motor',
+      policyType: input.quote.policyType,
+      prequal: input.quote.prequal,
+      driverAge: input.quote.driverAge,
+      claimsLast3Years: input.quote.claimsLast3Years,
+      vehicle: {
+        category: input.quote.category,
+        make: input.quote.make,
+        model: input.quote.model,
+        year: input.quote.year,
+        value: input.quote.value,
+        usage: input.quote.usage,
+        ...input.vehicle
+      },
+      customer: input.customer,
+      finance: input.finance,
+      quote,
+      addOns: quote.addOns.map((a) => a.code),
+      agreement: input.agreement,
+      status,
+      referral,
+      consent: { maskedMobile: maskMobile(input.customer.mobile), rounds: 0, attemptsLeft: CONSENT_ATTEMPTS },
+      timeline: [
+        { key: 'created', label: 'Quote created', at, by: actor.name },
+        { key: 'selected', label: 'Plan selected', at, detail: `${quote.insurerName} · ${quote.planName}` }
+      ],
+      documents: []
+    };
+    if (byCustomer) draft.timeline.push({ key: 'referred', label: `Referred to ${quote.insurerName}'s underwriter`, at, detail: 'Customer did not agree to the quotation' });
+
+    const created = await this.store.createRequest(draft);
+    await this.audit(actor, 'Created quote', created.requestNo, `Motor · ${created.vehicle.make} ${created.vehicle.model} ${created.vehicle.year} · ${quote.insurerName} ${quote.planName}`);
+    if (byCustomer) await this.audit('System', 'Referred to insurer', created.requestNo, 'Customer did not agree to the quotation');
+    return { requestNo: created.requestNo, status: created.status };
+  }
+
+  // ---------- Scoped reads ----------
+
+  async listRequests(scope: Scope) {
+    return this.store.listRequests(scope);
+  }
+
+  /** Out of scope reads look exactly like a missing request. */
+  async getRequest(scope: Scope, requestNo: string): Promise<GatewayRequest> {
+    const request = await this.store.getRequest(requestNo);
+    if (!request || !inScope(scope, requestOwner(request))) throw new ApiError('LINK_INVALID', 'Request not found.');
+    return request;
+  }
+
+  // ---------- Customer consent (WF-01 "Awaiting OTP Verification") ----------
+
+  private assertOpenForConsent(request: GatewayRequest) {
+    if (request.status !== 'Awaiting consent') throw new ApiError('ALREADY_SUBMITTED', 'This request is not waiting for customer consent.');
+    if (this.now().getTime() > new Date(request.quote.validUntil).getTime()) {
+      throw new ApiError('REQUEST_CLOSED', 'This quote expired at the end of its quote day. Start a new quote.');
+    }
+  }
+
+  private async newCode(request: GatewayRequest) {
+    const code = this.codeGenerator();
+    const salt = crypto.randomBytes(16).toString('hex');
+    this.codes.set(request.requestNo, { hash: hashCode(salt, code), salt, expiresAt: this.now().getTime() + CONSENT_WINDOW_MS });
+    request.consent.rounds += 1;
+    request.consent.attemptsLeft = CONSENT_ATTEMPTS;
+    request.consent.sentAt = this.iso();
+    // WorkHub24 sends the SMS from the card; the code is never logged or returned.
+    await this.store.writeConsentCode(request, code);
+  }
+
+  private consentResponse(request: GatewayRequest) {
+    return {
+      maskedMobile: request.consent.maskedMobile,
+      sentAt: request.consent.sentAt,
+      expiresInSeconds: CONSENT_WINDOW_MS / 1000,
+      attemptsLeft: request.consent.attemptsLeft,
+      round: request.consent.rounds
+    };
+  }
+
+  async sendConsent(actor: Actor, scope: Scope, requestNo: string) {
+    const request = await this.getRequest(scope, requestNo);
+    this.assertOpenForConsent(request);
+    if (request.consent.rounds >= CONSENT_ROUNDS && !this.codes.has(requestNo)) {
+      throw new ApiError('OTP_LOCKED', 'The customer has used all 3 codes. Start a new quote.');
+    }
+    await this.newCode(request);
+    this.event(request, 'consent-sent', 'Awaiting customer consent', actor.name, `OTP sent to ${request.consent.maskedMobile}`);
+    await this.store.saveRequest(request);
+    await this.audit(actor, 'Sent consent OTP', requestNo, `To ${request.consent.maskedMobile}`);
+    return this.consentResponse(request);
+  }
+
+  async verifyConsent(actor: Actor, scope: Scope, requestNo: string, code: string) {
+    const request = await this.getRequest(scope, requestNo);
+    this.assertOpenForConsent(request);
+    const stored = this.codes.get(requestNo);
+    if (!stored || this.now().getTime() > stored.expiresAt) {
+      this.codes.delete(requestNo);
+      throw new ApiError('OTP_EXPIRED', 'This code has expired. Send a new code to the customer.');
+    }
+    const tasks = { workflow: 'WF-01' as const, ref: requestNo, taskName: 'Awaiting OTP Verification', action: 'DONE' as const, comment: actor.name };
+
+    const ok = /^\d{6}$/.test(code) && crypto.timingSafeEqual(Buffer.from(stored.hash, 'hex'), Buffer.from(hashCode(stored.salt, code), 'hex'));
+    if (!ok) {
+      request.consent.attemptsLeft -= 1;
+      if (request.consent.attemptsLeft > 0) {
+        await this.store.saveRequest(request);
+        await this.audit(actor, 'Consent code incorrect', requestNo, `${request.consent.attemptsLeft} attempts left`);
+        return { result: 'incorrect' as const, ...this.consentResponse(request) };
+      }
+      // A round failed. With rounds left, the new code is written first, then the task is completed as Failed.
+      this.codes.delete(requestNo);
+      if (request.consent.rounds < CONSENT_ROUNDS) {
+        await this.newCode(request);
+        await this.store.completeTask({ ...tasks, fields: { e_consentResult: 'Failed', e_consentRound: request.consent.rounds - 1 } });
+        this.event(request, 'consent-resent', 'New consent OTP sent', 'System', `3 incorrect attempts · new OTP to ${request.consent.maskedMobile}`);
+        await this.store.saveRequest(request);
+        await this.audit(actor, 'Sent consent OTP', requestNo, `New code after 3 incorrect attempts · to ${request.consent.maskedMobile}`);
+        return { result: 'new_code_sent' as const, ...this.consentResponse(request) };
+      }
+      request.consent.result = 'Failed';
+      request.status = 'Expired';
+      await this.store.completeTask({ ...tasks, fields: { e_consentResult: 'Failed', e_consentRound: request.consent.rounds } });
+      this.event(request, 'consent-failed', 'Consent failed', 'System', '3 codes used without a correct answer');
+      await this.store.saveRequest(request);
+      await this.audit(actor, 'Consent failed', requestNo, 'All 3 codes used');
+      return { result: 'failed' as const, ...this.consentResponse(request) };
+    }
+
+    this.codes.delete(requestNo);
+    request.consent.result = 'Verified';
+    request.consent.verifiedAt = this.iso();
+    await this.store.completeTask({ ...tasks, fields: { e_consentResult: 'Verified', e_consentRound: request.consent.rounds } });
+    this.event(request, 'consent-verified', 'Customer consent verified', actor.name, `OTP to ${request.consent.maskedMobile}`);
+    const decided = request.referral?.decision;
+    if (request.referral && !decided) {
+      request.status = 'Referred';
+      this.event(request, 'referred', `Referred to ${request.quote.insurerName}'s underwriter`, 'System', request.referral.reasons.join('; '));
+    } else {
+      request.status = 'Binding';
+      await this.startBinding(request);
+    }
+    await this.store.saveRequest(request);
+    await this.audit(actor, 'Consent verified', requestNo, `OTP to ${request.consent.maskedMobile}`);
+    if (request.status === 'Referred') await this.audit('System', 'Referred to insurer', requestNo, request.referral?.reasons.join('; ') ?? '');
+    return { result: 'verified' as const, status: request.status, ...this.consentResponse(request) };
+  }
+
+  /** Binding goes to the insurer's binding method: Portal waits for the insurer's screen; API is not built yet. */
+  private async startBinding(request: GatewayRequest) {
+    try {
+      await this.registry.bindingAdapter(request.quote.insurerCode).bind({ requestNo: request.requestNo, insurerCode: request.quote.insurerCode, coverStart: '', quote: request.quote });
+    } catch (error) {
+      if (!(error instanceof InsurerNotConfiguredError)) throw error;
+      console.warn('Insurer binding API not configured; the request waits on the binding screen.', { requestNo: request.requestNo });
+    }
+  }
+
+  // ---------- Insurer ----------
+
+  async insurerQueue(scope: Scope, type: 'referrals' | 'bindings' | 'uploads' | 'all') {
+    const mine = await this.store.listRequests(scope);
+    const referrals = mine.filter((r) => r.status === 'Referred' && !r.referral?.decision);
+    const bindings = mine.filter((r) => r.status === 'Binding' && !r.binding);
+    const uploads = mine.filter((r) => r.status === 'Binding' && r.binding?.decision === 'Approved' && !r.policyNo);
+    if (type === 'referrals') return referrals;
+    if (type === 'bindings') return bindings;
+    if (type === 'uploads') return uploads;
+    return [...referrals, ...bindings, ...uploads].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  }
+
+  async referralDecision(actor: Actor, scope: Scope, requestNo: string, input: { decision: 'Approved' | 'Approved with loading' | 'Declined'; loadingPct?: number; reason: string }) {
+    const request = await this.getRequest(scope, requestNo);
+    if (request.status !== 'Referred' || request.referral?.decision) throw new ApiError('ALREADY_SUBMITTED', 'This referral has already been decided.');
+    const loadingPct = input.decision === 'Approved with loading' ? input.loadingPct ?? 0 : undefined;
+    if (input.decision === 'Approved with loading' && !(loadingPct! > 0 && loadingPct! <= 200)) {
+      throw new ApiError('VALIDATION', 'Enter a loading between 1 and 200%.', { fields: { loadingPct: 'Enter a loading between 1 and 200%.' } });
+    }
+    const revisedPremium = loadingPct ? Math.round(request.quote.final * (1 + loadingPct / 100) * 100) / 100 : undefined;
+
+    await this.store.completeTask({
+      workflow: 'WF-03',
+      ref: requestNo,
+      taskName: 'Underwriter Review',
+      action: 'DONE',
+      comment: actor.name,
+      fields: { result: input.decision, loadingPct: loadingPct ?? 0, revisedPremium: revisedPremium ?? request.quote.final, reason: input.reason }
+    });
+    request.referral = { ...request.referral!, decision: input.decision, loadingPct, revisedPremium, reason: input.reason, decidedBy: actor.name, decidedAt: this.iso() };
+    if (input.decision === 'Declined') {
+      request.status = 'Declined';
+    } else if (request.consent.result === 'Verified') {
+      request.status = 'Binding';
+      await this.startBinding(request);
+    } else {
+      request.status = 'Awaiting consent';
+    }
+    this.event(request, 'referral-decided', `Underwriter: ${input.decision}`, actor.name, input.reason);
+    await this.store.saveRequest(request);
+    await this.audit(actor, 'Referral decision', requestNo, `${input.decision}${loadingPct ? ` · ${loadingPct}% loading` : ''}`);
+    return { status: request.status, revisedPremium };
+  }
+
+  async binding(actor: Actor, scope: Scope, requestNo: string, input: { decision: 'approve' | 'reject'; coverStart: string; note?: string }) {
+    const request = await this.getRequest(scope, requestNo);
+    if (request.status !== 'Binding' || request.binding) throw new ApiError('ALREADY_SUBMITTED', 'This binding has already been decided.');
+    if (input.decision === 'approve' && !/^\d{4}-\d{2}-\d{2}$/.test(input.coverStart)) {
+      throw new ApiError('VALIDATION', 'Enter the cover start date.', { fields: { coverStart: 'Enter the cover start date.' } });
+    }
+    const approve = input.decision === 'approve';
+    await this.store.completeTask({
+      workflow: 'WF-01',
+      ref: requestNo,
+      taskName: 'Binding Approval',
+      action: approve ? 'APPROVED' : 'REJECTED',
+      comment: actor.name,
+      fields: { f_coverStart: input.coverStart, f_bindingNote: input.note ?? '' }
+    });
+    request.binding = { decision: approve ? 'Approved' : 'Rejected', coverStart: input.coverStart, note: input.note, by: actor.name, at: this.iso() };
+    if (!approve) request.status = 'Declined';
+    this.event(request, 'binding', approve ? `Bound by ${request.quote.insurerName}` : 'Binding declined', actor.name, approve ? `Cover from ${input.coverStart}` : input.note);
+    await this.store.saveRequest(request);
+    await this.audit(actor, approve ? 'Approved binding' : 'Declined binding', requestNo, approve ? `Cover from ${input.coverStart}` : input.note ?? '');
+    return { status: request.status };
+  }
+
+  async uploadPolicy(
+    actor: Actor,
+    scope: Scope,
+    requestNo: string,
+    input: { policyNo: string; startDate: string; endDate: string },
+    files: { policyPdf?: UploadedFile; card?: UploadedFile; qr?: UploadedFile }
+  ) {
+    const request = await this.getRequest(scope, requestNo);
+    if (request.status !== 'Binding' || request.binding?.decision !== 'Approved' || request.policyNo) {
+      throw new ApiError(request.policyNo ? 'ALREADY_SUBMITTED' : 'NOT_READY', request.policyNo ? 'The policy has already been uploaded.' : 'Approve binding before uploading the policy.');
+    }
+    const fields: Record<string, string> = {};
+    if (!input.policyNo.trim()) fields.policyNo = 'Enter the policy number.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate)) fields.startDate = 'Enter the start date.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.endDate) || input.endDate <= input.startDate) fields.endDate = 'Must be after the start date';
+    if (!files.policyPdf) fields.policyPdf = 'Attach the policy PDF.';
+    if (Object.keys(fields).length) throw new ApiError('VALIDATION', 'Check the highlighted fields.', { fields });
+
+    const at = this.iso();
+    const doc = (kind: StoredDocument['kind'], f?: UploadedFile): StoredDocument[] => (f ? [{ kind, name: f.originalName, size: f.size, url: f.url, uploadedAt: at, uploadedBy: request.quote.insurerName }] : []);
+    const documents = [...doc('policy', files.policyPdf), ...doc('card', files.card), ...doc('qr', files.qr)];
+
+    await this.store.completeTask({
+      workflow: 'WF-01',
+      ref: requestNo,
+      taskName: 'Awaiting Policy Upload',
+      action: 'DONE',
+      comment: actor.name,
+      fields: { f_policyNo: input.policyNo.trim(), f_policyStart: input.startDate, f_policyEnd: input.endDate, f_policyPdf: files.policyPdf?.url ?? '', f_insuranceCard: files.card?.url ?? '', f_qrCode: files.qr?.url ?? '' }
+    });
+
+    request.policyNo = input.policyNo.trim();
+    request.status = 'Policy issued';
+    request.documents.push(...documents);
+    this.event(request, 'issued', 'Policy issued', actor.name, `Policy ${request.policyNo}`);
+    await this.store.saveRequest(request);
+
+    const due = new Date(`${input.startDate}T00:00:00Z`);
+    due.setUTCMonth(due.getUTCMonth() + 1);
+    const policy: Policy = {
+      policyNo: request.policyNo,
+      requestNo,
+      insurerCode: request.quote.insurerCode,
+      insurerName: request.quote.insurerName,
+      partnerCode: request.partnerCode,
+      partnerName: request.partnerName,
+      branch: request.branch,
+      customerName: request.customer.name,
+      vehicle: `${request.vehicle.make} ${request.vehicle.model}`,
+      registrationNo: request.vehicle.registrationNo,
+      plan: request.quote.planName,
+      planCode: request.quote.plan,
+      premium: request.referral?.revisedPremium ?? request.quote.final,
+      sumInsured: request.quote.sumInsured,
+      excess: request.quote.excess,
+      addOns: request.quote.addOns.map((a) => a.name),
+      startDate: input.startDate,
+      endDate: input.endDate,
+      paymentStatus: 'Payment pending',
+      paymentDue: due.toISOString().slice(0, 10),
+      documents,
+      issuedAt: at,
+      issuedBy: actor.name
+    };
+    await this.store.createPolicy(policy);
+    await this.audit(actor, 'Uploaded policy', requestNo, `Policy ${policy.policyNo} · ${documents.length} files`);
+    return { status: request.status, policyNo: policy.policyNo };
+  }
+
+  async listPolicies(scope: Scope) {
+    return this.store.listPolicies(scope);
+  }
+
+  async getPolicy(scope: Scope, policyNo: string) {
+    const policy = await this.store.getPolicy(policyNo);
+    if (!policy || !inScope(scope, policyOwner(policy))) throw new ApiError('LINK_INVALID', 'Policy not found.');
+    return policy;
+  }
+
+  // ---------- ASIB ----------
+
+  async asibOverview() {
+    const all = await this.store.listRequests({ kind: 'asib' });
+    const policies = await this.store.listPolicies({ kind: 'asib' });
+    const today = sriLankaDate(this.now());
+    const count = (s: RequestStatus) => all.filter((r) => r.status === s).length;
+    const open = all.filter((r) => !['Policy issued', 'Declined', 'Expired'].includes(r.status));
+    const oldOpen = open.filter((r) => this.now().getTime() - new Date(r.createdAt).getTime() > 24 * 3600_000).length;
+    const partners = new Set(all.map((r) => `${r.partnerName} · ${r.branch}`)).size;
+    const consentOld = all.filter((r) => r.status === 'Awaiting consent' && r.consent.sentAt && this.now().getTime() - new Date(r.consent.sentAt).getTime() > 24 * 3600_000).length;
+    const byInsurer = (s: RequestStatus) => {
+      const counts = new Map<string, number>();
+      all.filter((r) => r.status === s).forEach((r) => counts.set(r.quote.insurerName, (counts.get(r.quote.insurerName) ?? 0) + 1));
+      const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+      return top ? `${top[1]} with ${top[0]}` : 'None';
+    };
+    return {
+      openSubmissions: open.length,
+      olderThan24h: oldOpen,
+      quotesToday: all.filter((r) => sriLankaDate(new Date(r.createdAt)) === today).length,
+      policiesIssued: policies.length,
+      pipeline: {
+        quoting: { count: count('Quoting'), note: `Across ${partners} partner${partners === 1 ? '' : 's'}` },
+        referred: { count: count('Referred'), note: byInsurer('Referred') },
+        awaitingConsent: { count: count('Awaiting consent'), note: `${consentOld} over 24 hours` },
+        binding: { count: count('Binding'), note: byInsurer('Binding') }
+      },
+      attention: open.slice(0, 5)
+    };
+  }
+
+  async asibQueue() {
+    const all = await this.store.listRequests({ kind: 'asib' });
+    return all.map((r) => ({ ...r, pathway: this.registry.get(r.quote.insurerCode)?.pricingMethod ?? 'Macro' }));
+  }
+
+  listInsurers() {
+    return this.registry.list();
+  }
+
+  async updateInsurer(actor: Actor, code: string, patch: { pricingMethod?: 'API' | 'Macro'; bindingMethod?: 'API' | 'Portal'; quoteApiUrl?: string; acceptReferrals?: boolean; referralHours?: number; active?: boolean }) {
+    if (!this.registry.get(code)) throw new ApiError('LINK_INVALID', 'Insurer not found.');
+    const updated = this.registry.update(code, patch);
+    await this.audit(actor, 'Updated insurer settings', updated.name, `Pricing ${updated.pricingMethod} · binding ${updated.bindingMethod}`);
+    return updated;
+  }
+
+  async listAudit() {
+    return this.store.listAudit();
+  }
+
+  // ---------- Pricing versions (WF-04) ----------
+
+  async uploadPricingVersion(actor: Actor, input: { insurerCode: string; version: string; compPoints?: number; policyFee?: number; fileName: string; fileUrl?: string }) {
+    const insurer = this.registry.get(input.insurerCode);
+    if (!insurer) throw new ApiError('VALIDATION', 'Choose an insurer.', { fields: { insurerCode: 'Choose an insurer.' } });
+    if (!input.version.trim()) throw new ApiError('VALIDATION', 'Enter a version name.', { fields: { version: 'Enter a version name.' } });
+    const live = this.registry.liveRates(insurer.code).rates;
+    const rates = adjustRates(live, { compPoints: input.compPoints ?? 0, policyFee: input.policyFee });
+    const test = runPricingTest(rates, live);
+    const version: PricingVersion = {
+      id: crypto.randomUUID(),
+      insurerCode: insurer.code,
+      insurerName: insurer.name,
+      version: input.version.trim(),
+      fileName: input.fileName,
+      fileUrl: input.fileUrl,
+      uploadedBy: { userCode: actor.userCode, name: actor.name },
+      uploadedAt: this.iso(),
+      rates,
+      test,
+      status: test.failed ? 'Failed' : 'Testing'
+    };
+    const created = await this.store.createPricingVersion(version);
+    await this.audit(actor, 'Uploaded pricing macro', `${insurer.name} ${version.version}`, `${input.fileName} · ${test.passed} of ${test.total} passed`);
+    return created;
+  }
+
+  async listPricingVersions() {
+    return this.store.listPricingVersions();
+  }
+
+  async approvePricingVersion(actor: Actor, id: string, input: { decision: 'approve' | 'reject'; comment?: string }) {
+    const version = await this.store.getPricingVersion(id);
+    if (!version) throw new ApiError('LINK_INVALID', 'Pricing version not found.');
+    if (version.uploadedBy.userCode === actor.userCode) {
+      throw new ApiError('NOT_AUTHORISED', 'The approver must be a different person from the uploader.');
+    }
+    if (version.status !== 'Testing') {
+      throw new ApiError('ALREADY_SUBMITTED', version.status === 'Failed' ? 'A version that failed its test run cannot go live.' : 'This version has already been decided.');
+    }
+    const approve = input.decision === 'approve';
+    await this.store.completeTask({ workflow: 'WF-04', ref: id, taskName: 'Approve Version', action: approve ? 'APPROVED' : 'REJECTED', comment: actor.name, fields: { approvedBy: actor.name } });
+
+    if (approve) {
+      for (const other of await this.store.listPricingVersions()) {
+        if (other.insurerCode === version.insurerCode && other.status === 'Live') {
+          await this.store.savePricingVersion({ ...other, status: 'Retired' });
+        }
+      }
+      this.registry.setLive(version.insurerCode, version.version, version.rates);
+    }
+    const decided: PricingVersion = { ...version, status: approve ? 'Live' : 'Rejected', approvedBy: { userCode: actor.userCode, name: actor.name }, approvedAt: this.iso(), comment: input.comment };
+    await this.store.savePricingVersion(decided);
+    await this.audit(actor, approve ? 'Approved pricing version' : 'Rejected pricing version', `${version.insurerName} ${version.version}`, input.comment ?? '');
+    return decided;
+  }
+}

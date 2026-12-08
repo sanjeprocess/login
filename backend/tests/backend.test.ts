@@ -100,7 +100,7 @@ describe('Motor Insurance Gateway backend', () => {
     const app = createTestApp(client, offers);
     const insurerToken = await loginAsInsurer(app, client);
     const submit = (packageRef: string) => request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/response')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`)
       .send({ packageRefs: [packageRef] });
 
@@ -124,13 +124,13 @@ describe('Motor Insurance Gateway backend', () => {
     const insurerToken = await loginAsInsurer(app, client);
 
     const view = await request(app)
-      .get('/api/insurer/requests/MIG-2026-0148/response')
+      .get('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`);
     expect(view.status).toBe(200);
     expect(view.body.submission).toBeUndefined();
 
     const resubmitted = await request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/response')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`)
       .send({ packageRefs: ['A-COMP-STD'] });
     expect(resubmitted.status).toBe(204);
@@ -193,13 +193,13 @@ describe('Motor Insurance Gateway backend', () => {
 
     try {
       const check = await request(app)
-        .get('/api/requests/chassis/CH-LOOKUP-FAIL')
+        .get('/api/legacy/requests/chassis/CH-LOOKUP-FAIL')
         .set('Authorization', `Bearer ${token}`);
       expect(check.status).toBe(200);
       expect(check.body.exists).toBe(false);
 
       const created = await request(app)
-        .post('/api/requests')
+        .post('/api/legacy/requests')
         .set('Authorization', `Bearer ${token}`)
         .send(payload);
       expect(created.status).toBe(201);
@@ -217,7 +217,7 @@ describe('Motor Insurance Gateway backend', () => {
     const skipWarning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       for (const chassisNo of ['CH-SKIP-1', 'CH-SKIP-2']) {
-        const created = await request(plainApp).post('/api/requests').set('Authorization', `Bearer ${plainToken}`)
+        const created = await request(plainApp).post('/api/legacy/requests').set('Authorization', `Bearer ${plainToken}`)
           .send({ ...payload, vehicle: { ...payload.vehicle, chassisNo } });
         expect(created.status).toBe(201);
       }
@@ -463,7 +463,7 @@ describe('Motor Insurance Gateway backend', () => {
     await client.updateFields('wf-01-0148', { A3: 'Some Other Status' });
 
     const submitted = await request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/response')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`)
       .send({ packageRefs: ['A-COMP-STD'] });
     expect(submitted.status).toBe(204);
@@ -476,7 +476,7 @@ describe('Motor Insurance Gateway backend', () => {
     // As after a real Screen 2 submit: the status is past Screen 2's step.
     await client2.updateFields('wf-01-0148', { A3: REQUEST_STATUS.awaitingSelection });
     const closed = await request(app2)
-      .post('/api/insurer/requests/MIG-2026-0148/response')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${token2}`)
       .send({ packageRefs: ['A-COMP-STD'] });
     expect(closed.status).toBe(409);
@@ -525,7 +525,7 @@ describe('Motor Insurance Gateway backend', () => {
       consent: true
     };
 
-    const create = await request(app).post('/api/requests').set('Authorization', `Bearer ${token}`).send(payload);
+    const create = await request(app).post('/api/legacy/requests').set('Authorization', `Bearer ${token}`).send(payload);
     expect(create.status).toBe(201);
     expect(create.body.requestNo).toMatch(/^MIG-\d{4}-\d{4}$/);
     const createdRecord = (await client.getRequestCard(create.body.requestNo))!;
@@ -534,7 +534,7 @@ describe('Motor Insurance Gateway backend', () => {
     expect(createdRecord.fields.A3).toBe(REQUEST_STATUS.awaitingQuotes);
     expect(createdRecord.fields.B4).toBe('94770000007');
 
-    const duplicate = await request(app).post('/api/requests').set('Authorization', `Bearer ${token}`).send({ ...payload, vehicle: { ...payload.vehicle, chassisNo: 'CH-NEW-001' } });
+    const duplicate = await request(app).post('/api/legacy/requests').set('Authorization', `Bearer ${token}`).send({ ...payload, vehicle: { ...payload.vehicle, chassisNo: 'CH-NEW-001' } });
     expect(duplicate.status).toBe(409);
     expect(duplicate.body.error.code).toBe('DUPLICATE_CHASSIS');
   });
@@ -546,7 +546,7 @@ describe('Motor Insurance Gateway backend', () => {
     const insurerToken = await loginAsInsurer(app, client);
 
     const insurerResponse = await request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/response')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`)
       .send({ packageRefs: ['A-COMP-STD'], remarks: 'Looks good' });
     expect(insurerResponse.status).toBe(204);
@@ -554,7 +554,7 @@ describe('Motor Insurance Gateway backend', () => {
     expect((await client.getItem('wf-01-0148')).fields.A3).toBe(REQUEST_STATUS.awaitingSelection);
     expect(client.taskEvents.slice(-3).map((event) => event.operation)).toEqual(['GET_TASK', 'PUT', 'POST_TASK']);
 
-    const offers = await request(app).get('/api/finance/requests/MIG-2026-0148/offers').set('Authorization', `Bearer ${financeToken}`);
+    const offers = await request(app).get('/api/legacy/finance/requests/MIG-2026-0148/offers').set('Authorization', `Bearer ${financeToken}`);
     expect(offers.status).toBe(200);
     expect(offers.body.offers.length).toBeGreaterThan(0);
     expect(offers.body.offers.find((offer: any) => offer.packageRef === 'A-COMP-STD')).toMatchObject({
@@ -564,7 +564,7 @@ describe('Motor Insurance Gateway backend', () => {
     });
     expect(offers.body.offers.some((offer: any) => offer.packageRef === 'C-API-PRIME' && offer.source === 'api')).toBe(true);
 
-    const selected = await request(app).post('/api/finance/requests/MIG-2026-0148/select').set('Authorization', `Bearer ${financeToken}`).send({ insurer: 'Insurer A', packageRef: 'A-COMP-STD' });
+    const selected = await request(app).post('/api/legacy/finance/requests/MIG-2026-0148/select').set('Authorization', `Bearer ${financeToken}`).send({ insurer: 'Insurer A', packageRef: 'A-COMP-STD' });
     expect(selected.status).toBe(200);
     expect(client.completedTasks.at(-1)?.taskName).toBe('Awaiting Package Selection');
     const selectedCard = await client.getItem('wf-01-0148');
@@ -575,14 +575,14 @@ describe('Motor Insurance Gateway backend', () => {
     expect(selectedCard.fields.A3).toBe(REQUEST_STATUS.awaitingConsent);
     const otp = String((client as any).items.values().next().value?.fields?.I6 ?? '');
 
-    const verifyOtp = await request(app).post('/api/finance/requests/MIG-2026-0148/customer-otp').set('Authorization', `Bearer ${financeToken}`).send({ code: otp || '654321' });
+    const verifyOtp = await request(app).post('/api/legacy/finance/requests/MIG-2026-0148/customer-otp').set('Authorization', `Bearer ${financeToken}`).send({ code: otp || '654321' });
     expect(verifyOtp.status).toBe(200);
     expect(verifyOtp.body.result).toBe('verified');
     expect(client.completedTasks.at(-1)?.taskName).toBe('Awaiting OTP Verification');
     expect((await client.getItem('wf-01-0148')).fields.I12).toBe(287980);
     expect((await client.getItem('wf-01-0148')).fields.A3).toBe(REQUEST_STATUS.awaitingPolicy);
     const closedCompare = await request(app)
-      .get('/api/finance/requests/MIG-2026-0148/offers')
+      .get('/api/legacy/finance/requests/MIG-2026-0148/offers')
       .set('Authorization', `Bearer ${financeToken}`);
     expect(closedCompare.status).toBe(409);
     expect(closedCompare.body.error.code).toBe('ALREADY_SUBMITTED');
@@ -595,14 +595,14 @@ describe('Motor Insurance Gateway backend', () => {
     const insurerToken = await loginAsInsurer(app, client);
     // WorkHub24 runs automated steps (e.g. the customer SMS) before the next task exists.
     client.nextTaskDelayMs = 150;
-    const offers = () => request(app).get('/api/finance/requests/MIG-2026-0148/offers').set('Authorization', `Bearer ${financeToken}`);
-    const binding = () => request(app).get('/api/insurer/requests/MIG-2026-0148/binding').set('Authorization', `Bearer ${insurerToken}`);
+    const offers = () => request(app).get('/api/legacy/finance/requests/MIG-2026-0148/offers').set('Authorization', `Bearer ${financeToken}`);
+    const binding = () => request(app).get('/api/legacy/insurer/requests/MIG-2026-0148/binding').set('Authorization', `Bearer ${insurerToken}`);
     const waitFor200 = (load: () => Promise<request.Response>) =>
       vi.waitFor(async () => expect((await load()).status).toBe(200), { timeout: 2_000, interval: 50 });
 
     // Screen 2 -> Screen 3
     const response = await request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/response')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`)
       .send({ packageRefs: ['A-COMP-STD'] });
     expect(response.status).toBe(204);
@@ -612,7 +612,7 @@ describe('Motor Insurance Gateway backend', () => {
     await waitFor200(offers);
 
     // Screen 3 select -> customer code entry
-    const select = await request(app).post('/api/finance/requests/MIG-2026-0148/select')
+    const select = await request(app).post('/api/legacy/finance/requests/MIG-2026-0148/select')
       .set('Authorization', `Bearer ${financeToken}`).send({ insurer: 'Insurer A', packageRef: 'A-COMP-STD' });
     expect(select.status).toBe(200);
     const gap2 = await offers();
@@ -622,7 +622,7 @@ describe('Motor Insurance Gateway backend', () => {
 
     // Code verified -> Screen 4
     const code = String((await client.getItem('wf-01-0148')).fields.I6);
-    const verify = await request(app).post('/api/finance/requests/MIG-2026-0148/customer-otp')
+    const verify = await request(app).post('/api/legacy/finance/requests/MIG-2026-0148/customer-otp')
       .set('Authorization', `Bearer ${financeToken}`).send({ code });
     expect(verify.body.result).toBe('verified');
     const gap3 = await binding();
@@ -639,7 +639,7 @@ describe('Motor Insurance Gateway backend', () => {
     const client = new FakeWorkHub24Client();
     const app = createTestApp(client);
     const insurerToken = await loginAsInsurer(app, client);
-    const binding = () => request(app).get('/api/insurer/requests/MIG-2026-0148/binding').set('Authorization', `Bearer ${insurerToken}`);
+    const binding = () => request(app).get('/api/legacy/insurer/requests/MIG-2026-0148/binding').set('Authorization', `Bearer ${insurerToken}`);
     await client.updateFields('wf-01-0148', { I2: 'Insurer A' });
     client.setOpenTask('wf-01-0148', 'Awaiting OTP Verification');
 
@@ -661,11 +661,11 @@ describe('Motor Insurance Gateway backend', () => {
     const app = createTestApp(client, offers);
     const insurerToken = await loginAsInsurer(app, client);
     const initialView = await request(app)
-      .get('/api/insurer/requests/MIG-2026-0148/response')
+      .get('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`);
     expect(initialView.status).toBe(200);
     const submitted = await request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/response')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`)
       .send({ packageRefs: ['A-COMP-STD'] });
     expect(submitted.status).toBe(204);
@@ -673,13 +673,13 @@ describe('Motor Insurance Gateway backend', () => {
     expect(client.completedTasks.at(-1)?.taskName).toBe('Awaiting Insurer Responses');
 
     const responseView = await request(app)
-      .get('/api/insurer/requests/MIG-2026-0148/response')
+      .get('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`);
     expect(responseView.status).toBe(409);
     expect(responseView.body.error.code).toBe('ALREADY_SUBMITTED');
 
     const duplicate = await request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/response')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`)
       .send({ packageRefs: ['A-COMP-PLUS'] });
     expect(duplicate.status).toBe(409);
@@ -704,26 +704,26 @@ describe('Motor Insurance Gateway backend', () => {
     const insurerToken = await loginAsInsurer(app, client);
 
     const view = await request(app)
-      .get('/api/insurer/requests/MIG-2026-0148/response')
+      .get('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`);
     // Only Insurer A's (INSA) packages; Insurer B's B-COMP-01 is not listed.
     expect(view.body.recommended.map((pkg: any) => pkg.packageRef).sort()).toEqual(['A-COMP-PLUS', 'A-COMP-STD']);
 
     const none = await request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/response')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`)
       .send({ packageRefs: [] });
     expect(none.status).toBe(422);
     expect(none.body.error.code).toBe('VALIDATION');
     const foreign = await request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/response')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`)
       .send({ packageRefs: ['A-COMP-STD', 'B-COMP-01'] });
     expect(foreign.status).toBe(422);
     expect(client.completedTasks.some((task) => task.taskName === 'Awaiting Insurer Responses')).toBe(false);
 
     const submitted = await request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/response')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`)
       .send({
         packageRefs: ['A-COMP-STD', 'A-COMP-PLUS', 'A-COMP-STD'],
@@ -743,7 +743,7 @@ describe('Motor Insurance Gateway backend', () => {
     // Screen 3 lists the stored packages (the new one appears once WH24 adds it to the packages view).
     const financeToken = await loginAsFinance(app, client);
     const compare = await request(app)
-      .get('/api/finance/requests/MIG-2026-0148/offers')
+      .get('/api/legacy/finance/requests/MIG-2026-0148/offers')
       .set('Authorization', `Bearer ${financeToken}`);
     expect(compare.status).toBe(200);
     const webform = compare.body.offers.filter((offer: any) => offer.source === 'webform');
@@ -757,7 +757,7 @@ describe('Motor Insurance Gateway backend', () => {
     const app = createTestApp(client, offers);
     const insurerToken = await loginAsInsurer(app, client);
     const submitted = await request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/response')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`)
       .send({
         packageRefs: [],
@@ -821,7 +821,7 @@ describe('Motor Insurance Gateway backend', () => {
       const app = createTestApp(client);
       const insurerToken = await loginAsInsurer(app, client);
       const submitted = await request(app)
-        .post('/api/insurer/requests/MIG-2026-0148/response')
+        .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
         .set('Authorization', `Bearer ${insurerToken}`)
         .send({
           newPackage: {
@@ -847,7 +847,7 @@ describe('Motor Insurance Gateway backend', () => {
       const app = createTestApp(client);
       const insurerToken = await loginAsInsurer(app, client);
       const submitted = await request(app)
-        .post('/api/insurer/requests/MIG-2026-0148/response')
+        .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
         .set('Authorization', `Bearer ${insurerToken}`)
         .send({ packageRefs: ['A-COMP-STD'] });
 
@@ -893,7 +893,7 @@ describe('Motor Insurance Gateway backend', () => {
     const app = createTestApp(client, offers);
     const insurerToken = await loginAsInsurer(app, client);
     const submitted = await request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/response')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/response')
       .set('Authorization', `Bearer ${insurerToken}`)
       .send({
         newPackage: {
@@ -914,7 +914,7 @@ describe('Motor Insurance Gateway backend', () => {
 
     const financeToken = await loginAsFinance(app, client);
     const compare = await request(app)
-      .get('/api/finance/requests/MIG-2026-0148/offers')
+      .get('/api/legacy/finance/requests/MIG-2026-0148/offers')
       .set('Authorization', `Bearer ${financeToken}`);
 
     expect(compare.status).toBe(200);
@@ -937,7 +937,7 @@ describe('Motor Insurance Gateway backend', () => {
       const puts = () => client.taskEvents.filter((event) => event.operation === 'PUT' && event.taskName === 'Awaiting Package Selection').length;
       client.failNextTaskCompletion = true;
       const selected = await request(app)
-        .post('/api/finance/requests/MIG-2026-0148/select')
+        .post('/api/legacy/finance/requests/MIG-2026-0148/select')
         .set('Authorization', `Bearer ${financeToken}`)
         .send({ insurer: 'Insurer C', packageRef: 'C-API-PRIME' });
 
@@ -961,7 +961,7 @@ describe('Motor Insurance Gateway backend', () => {
     const financeToken = await loginAsFinance(app, client);
 
     const selected = await request(app)
-      .post('/api/finance/requests/MIG-2026-0148/select')
+      .post('/api/legacy/finance/requests/MIG-2026-0148/select')
       .set('Authorization', `Bearer ${financeToken}`)
       .send({ insurer: 'Insurer C', packageRef: 'C-API-PRIME' });
     expect(selected.status).toBe(200);
@@ -969,15 +969,15 @@ describe('Motor Insurance Gateway backend', () => {
     const originalOtp = String((await client.getItem('wf-01-0148')).fields.I6);
 
     const first = await request(app)
-      .post('/api/finance/requests/MIG-2026-0148/customer-otp')
+      .post('/api/legacy/finance/requests/MIG-2026-0148/customer-otp')
       .set('Authorization', `Bearer ${financeToken}`)
       .send({ code: '000000' });
     const second = await request(app)
-      .post('/api/finance/requests/MIG-2026-0148/customer-otp')
+      .post('/api/legacy/finance/requests/MIG-2026-0148/customer-otp')
       .set('Authorization', `Bearer ${financeToken}`)
       .send({ code: '000000' });
     const third = await request(app)
-      .post('/api/finance/requests/MIG-2026-0148/customer-otp')
+      .post('/api/legacy/finance/requests/MIG-2026-0148/customer-otp')
       .set('Authorization', `Bearer ${financeToken}`)
       .send({ code: '000000' });
 
@@ -992,7 +992,7 @@ describe('Motor Insurance Gateway backend', () => {
     expect(client.completedTasks.at(-1)?.taskName).toBe('Awaiting OTP Verification');
 
     const compare = await request(app)
-      .get('/api/finance/requests/MIG-2026-0148/offers')
+      .get('/api/legacy/finance/requests/MIG-2026-0148/offers')
       .set('Authorization', `Bearer ${financeToken}`);
     expect(compare.body.status).toBe('awaiting_customer_otp');
     expect(compare.body.offers.length).toBeGreaterThan(0);
@@ -1006,11 +1006,11 @@ describe('Motor Insurance Gateway backend', () => {
     await client.updateFields('wf-01-0148', { A3: REQUEST_STATUS.awaitingPolicy, I2: 'Insurer A' });
     client.setOpenTask('wf-01-0148', 'Awaiting Policy Upload');
 
-    const getBinding = await request(app).get('/api/insurer/requests/MIG-2026-0148/binding').set('Authorization', `Bearer ${insurerToken}`);
+    const getBinding = await request(app).get('/api/legacy/insurer/requests/MIG-2026-0148/binding').set('Authorization', `Bearer ${insurerToken}`);
     expect(getBinding.status).toBe(200);
 
     const binding = await request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/binding')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/binding')
       .set('Authorization', `Bearer ${insurerToken}`)
       .field('quotationRef', 'Q-12345')
       .field('policyNumber', 'MIG-2026-01')
@@ -1030,7 +1030,7 @@ describe('Motor Insurance Gateway backend', () => {
     expect(uploaded.status).toBe(200);
 
     const payment = await request(app)
-      .post('/api/insurer/requests/MIG-2026-0148/payment')
+      .post('/api/legacy/insurer/requests/MIG-2026-0148/payment')
       .set('Authorization', `Bearer ${insurerToken}`)
       .send({ paidDate: '2026-11-05', reference: 'BOC-TRF-55120931', amount: 287980, remarks: 'Paid' });
     expect(payment.status).toBe(410);

@@ -73,7 +73,7 @@ describe('/login sign-in (User ID or mobile)', () => {
     const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${verified.body.token}`);
     expect(me.body).toMatchObject({ userCode: 'FU-01', role: 'finance', partner: 'Northgate Finance PLC' });
     // A /login finance session opens Screen 1's routes.
-    const chassis = await request(app).get('/api/requests/chassis/NEW-1').set('Authorization', `Bearer ${verified.body.token}`);
+    const chassis = await request(app).get('/api/legacy/requests/chassis/NEW-1').set('Authorization', `Bearer ${verified.body.token}`);
     expect(chassis.status).toBe(200);
   });
 
@@ -113,7 +113,11 @@ describe('/login sign-in (User ID or mobile)', () => {
     expect(safeNext('/\\evil.com')).toBeUndefined();
     expect(safeNext('javascript:alert(1)')).toBeUndefined();
     expect(safeNext('/insurer/respond?req=29')).toBe('/insurer/respond?req=29');
-    expect(viewsForNext(safeNext('//evil.com/insurer'))).toEqual(['ds_finance_user', 'ds_insurer_user']);
+    expect(viewsForNext(safeNext('//evil.com/insurer'))).toEqual(['ds_finance_user', 'ds_insurer_user', 'ds_asib_user']);
+    expect(viewsForNext(safeNext('//evil.com/insurer'), false)).toEqual(['ds_finance_user', 'ds_insurer_user']);
+    expect(viewsForNext('/i/bindings')).toEqual(['ds_insurer_user']);
+    expect(viewsForNext('/a/overview')).toEqual(['ds_asib_user']);
+    expect(viewsForNext('/p/home')).toEqual(['ds_finance_user']);
 
     const client = new FakeWorkHub24Client();
     await client.insertDatastoreRow('ds_finance_user', {
@@ -135,28 +139,28 @@ describe('/login sign-in (User ID or mobile)', () => {
 
     // Linked: request 0148 is with Insurer A (currentInsurer) and finance partner Northgate.
     client.setOpenTask('wf-01-0148', 'Awaiting Insurer Responses');
-    const linked = await request(app).get('/api/insurer/requests/MIG-2026-0148/response').set('Authorization', `Bearer ${insurerToken}`);
+    const linked = await request(app).get('/api/legacy/insurer/requests/MIG-2026-0148/response').set('Authorization', `Bearer ${insurerToken}`);
     expect(linked.status).toBe(200);
 
     // Not linked: a request with another insurer and another finance partner.
     const other = await client.createItem('WF-01', { A4: 'Other Finance PLC', G4: 'Insurer B', C1: 'Motor car', E1: 'Comprehensive', E2: 8500000 });
     client.setOpenTask(other.itemId, 'Awaiting Insurer Responses');
-    const refused = await request(app).get(`/api/insurer/requests/${other.requestNo}/response`).set('Authorization', `Bearer ${insurerToken}`);
+    const refused = await request(app).get(`/api/legacy/insurer/requests/${other.requestNo}/response`).set('Authorization', `Bearer ${insurerToken}`);
     expect(refused.status).toBe(403);
     expect(refused.body.error.code).toBe('NOT_AUTHORISED');
-    const refusedSubmit = await request(app).post(`/api/insurer/requests/${other.requestNo}/response`)
+    const refusedSubmit = await request(app).post(`/api/legacy/insurer/requests/${other.requestNo}/response`)
       .set('Authorization', `Bearer ${insurerToken}`).send({ packageRefs: ['A-COMP-STD'] });
     expect(refusedSubmit.status).toBe(403);
 
     client.setOpenTask(other.itemId, 'Awaiting Package Selection');
-    const financeRefused = await request(app).get(`/api/finance/requests/${other.requestNo}/offers`).set('Authorization', `Bearer ${financeToken}`);
+    const financeRefused = await request(app).get(`/api/legacy/finance/requests/${other.requestNo}/offers`).set('Authorization', `Bearer ${financeToken}`);
     expect(financeRefused.status).toBe(403);
     // Wrong role for the screen.
-    const wrongRole = await request(app).get('/api/finance/requests/MIG-2026-0148/offers').set('Authorization', `Bearer ${insurerToken}`);
+    const wrongRole = await request(app).get('/api/legacy/finance/requests/MIG-2026-0148/offers').set('Authorization', `Bearer ${insurerToken}`);
     expect(wrongRole.status).toBe(403);
     // Linked but the screen's task is not open: the task check still answers.
     client.setOpenTask('wf-01-0148', 'Awaiting Package Selection');
-    const done = await request(app).get('/api/insurer/requests/MIG-2026-0148/response').set('Authorization', `Bearer ${insurerToken}`);
+    const done = await request(app).get('/api/legacy/insurer/requests/MIG-2026-0148/response').set('Authorization', `Bearer ${insurerToken}`);
     expect(done.body.error.code).not.toBe('NOT_AUTHORISED');
   });
 
@@ -225,7 +229,7 @@ describe('/login sign-in (User ID or mobile)', () => {
     const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
     expect(me.status).toBe(401);
     expect(me.body.code).toBe('UNAUTHENTICATED');
-    const screen1 = await request(app).get('/api/requests/chassis/NEW-1').set('Authorization', `Bearer ${token}`);
+    const screen1 = await request(app).get('/api/legacy/requests/chassis/NEW-1').set('Authorization', `Bearer ${token}`);
     expect(screen1.body.error.code).toBe('SESSION_EXPIRED');
   });
 

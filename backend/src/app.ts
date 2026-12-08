@@ -17,10 +17,33 @@ import { FakeWorkHub24Client } from './wh24/fakeClient.js';
 import type { WorkHub24Client } from './wh24/client.js';
 import { JsonOffersRepository, JsonOtpAttemptsRepository, type OffersRepository, type OtpAttemptsRepository } from './services/offersStore.js';
 import { JsonWf02PendingStore, Wf02ResultTracker, type Wf02PendingStore } from './services/wf02Results.js';
+import { InsurerRegistry } from './gateway/insurers/registry.js';
+import { createGatewayRoutes } from './gateway/routes.js';
+import { GatewayService } from './gateway/service.js';
+import { MemoryGatewayStore, type GatewayStore } from './gateway/store.js';
+import { loadGatewayWh24Config } from './gateway/wh24/gatewayConfig.js';
+import { Wh24Rest } from './gateway/wh24/rest.js';
+import { Wh24GatewayStore } from './gateway/wh24/wh24Store.js';
+import multer from 'multer';
 
 const defaultUploadDirectory = fileURLToPath(new URL('../data/uploads/', import.meta.url));
 /** WF-02 sign-in cards still waiting for their result (backend/data/, gitignored). */
 export const defaultWf02PendingFile = fileURLToPath(new URL('../data/wf02-pending.json', import.meta.url));
+/** Gateway records in mock mode (backend/data/, gitignored). */
+export const defaultGatewayMockFile = fileURLToPath(new URL('../data/gateway-mock.json', import.meta.url));
+
+/** GATEWAY_MODE=wh24: WorkHub24 cards, datastores and views; otherwise the mock store. */
+export function createGatewayStore(mockFile?: string): GatewayStore {
+  if (config.GATEWAY_MODE !== 'wh24') return new MemoryGatewayStore(mockFile);
+  const rest = new Wh24Rest({
+    baseUrl: config.WH24_BASE_URL,
+    tenant: config.WH24_TENANT_ID,
+    clientId: config.WH24_CLIENT_ID,
+    clientSecret: config.WH24_CLIENT_SECRET,
+    grantType: config.WH24_GRANT_TYPE
+  });
+  return new Wh24GatewayStore(rest, loadGatewayWh24Config());
+}
 
 export function createApp({
   wh24Client,
@@ -28,7 +51,8 @@ export function createApp({
   otpAttemptsRepository,
   uploadDirectory = defaultUploadDirectory,
   wf02PendingStore,
-  wf02Results
+  wf02Results,
+  gateway
 }: {
   wh24Client?: WorkHub24Client;
   offersRepository?: OffersRepository;
@@ -37,12 +61,15 @@ export function createApp({
   /** Where waiting WF-02 cards are kept; in memory unless given (the server passes the JSON file). */
   wf02PendingStore?: Wf02PendingStore;
   wf02Results?: Wf02ResultTracker;
+  /** Gateway v2 (quotes, requests, policies, pricing versions). Defaults to the store GATEWAY_MODE picks. */
+  gateway?: GatewayService;
 } = {}) {
   const app = express();
   const resolvedClient = wh24Client ?? (config.WH24_MODE === 'http' ? new HttpWorkHub24Client() : new FakeWorkHub24Client());
   const resolvedOffersRepository = offersRepository ?? new JsonOffersRepository();
   const resolvedOtpAttemptsRepository = otpAttemptsRepository ?? new JsonOtpAttemptsRepository();
   const resolvedWf02Results = wf02Results ?? new Wf02ResultTracker(resolvedClient, { store: wf02PendingStore });
+  const resolvedGateway = gateway ?? new GatewayService(createGatewayStore(), new InsurerRegistry());
 
   app.use(helmet());
   app.use(cors({ origin: config.CORS_ORIGIN.split(',').map((value) => value.trim()), credentials: true }));
@@ -55,9 +82,13 @@ export function createApp({
   app.use('/api/auth', createAuthRoutes(resolvedClient, resolvedWf02Results));
   // Front-door /login sign-in (User ID or mobile). Shares the session store with the email sign-in.
   app.use('/api/auth', createLoginRoutes(resolvedClient, resolvedWf02Results));
-  app.use('/api', createRequestsRoutes(resolvedClient));
-  app.use('/api', createInsurerRoutes(resolvedClient, resolvedOffersRepository, uploadDirectory));
-  app.use('/api', createFinanceRoutes(resolvedClient, resolvedOffersRepository, resolvedOtpAttemptsRepository));
+  // Gateway v2 (Partner, Insurer and ASIB workspaces).
+  app.locals.gateway = resolvedGateway;
+  app.use('/api', createGatewayRoutes(resolvedGateway, uploadDirectory, config.BACKEND_PUBLIC_URL));
+  // The earlier WF-01 webform screens (email links), kept under /api/legacy.
+  app.use('/api/legacy', createRequestsRoutes(resolvedClient));
+  app.use('/api/legacy', createInsurerRoutes(resolvedClient, resolvedOffersRepository, uploadDirectory));
+  app.use('/api/legacy', createFinanceRoutes(resolvedClient, resolvedOffersRepository, resolvedOtpAttemptsRepository));
   app.use('/mock-insurer', mockInsurerRouter);
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
@@ -68,6 +99,11 @@ export function createApp({
         fields[key] = issue.message;
       }
       return res.status(422).json({ error: { code: 'VALIDATION', message: 'Validation failed.', fields } });
+    }
+
+    if (err instanceof multer.MulterError) {
+      const message = err.code === 'LIMIT_FILE_SIZE' ? 'That file is too large.' : 'That upload could not be read.';
+      return res.status(422).json({ error: { code: 'VALIDATION', message, fields: { [err.field ?? 'file']: message } } });
     }
 
     if (err instanceof ApiError) {
@@ -82,4 +118,7 @@ export function createApp({
   return app;
 }
 
-export const app = createApp({ wf02PendingStore: new JsonWf02PendingStore(defaultWf02PendingFile) });
+export const app = createApp({
+  wf02PendingStore: new JsonWf02PendingStore(defaultWf02PendingFile),
+  gateway: new GatewayService(createGatewayStore(defaultGatewayMockFile), new InsurerRegistry())
+});

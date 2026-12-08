@@ -14,6 +14,7 @@ type Workflow = 'WF-01' | 'WF-02';
 const VIEW_IDS: Record<string, string> = {
   ds_finance_user: config.WH24_VIEW_FINANCE_USERS,
   ds_insurer_user: config.WH24_VIEW_INSURER_USERS,
+  ds_asib_user: config.WH24_VIEW_ASIB_USERS,
   ds_insurer: config.WH24_VIEW_INSURERS,
   ds_finance_partner: config.WH24_VIEW_FINANCE_PARTNERS,
   ds_package: config.WH24_VIEW_PACKAGES,

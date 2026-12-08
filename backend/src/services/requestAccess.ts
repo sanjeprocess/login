@@ -5,7 +5,7 @@ import type { WorkHub24Card, WorkHub24Client } from '../wh24/client.js';
 export type LinkedScreen = 'response' | 'compare' | 'binding' | 'payment';
 
 interface AccessUser {
-  role: 'finance' | 'insurer';
+  role: 'finance' | 'insurer' | 'asib';
   partner?: string;
   insurer?: string;
   insurerCode?: string;
@@ -59,6 +59,8 @@ export async function requireLinkedToRequest(
   user: AccessUser,
   screen?: LinkedScreen
 ): Promise<void> {
+  // Legacy webform screens are for finance and insurer users only.
+  if (user.role === 'asib') throw new ApiError('NOT_AUTHORISED', 'This screen is for finance and insurer users.');
   if (user.role === 'finance') {
     if (!isLinkedFinanceUser(card.fields, user)) {
       throw new ApiError('NOT_AUTHORISED', 'Finance user is not linked to this request.');

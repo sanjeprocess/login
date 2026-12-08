@@ -17,6 +17,12 @@ const envSchema = z.object({
   SMS_MOBILE_FORMAT: z.enum(['e164', 'intl', 'local']).default('intl'),
   WH24_VIEW_FINANCE_USERS: z.string().default(''),
   WH24_VIEW_INSURER_USERS: z.string().default(''),
+  /** ASIB staff users view (TODO_FROM_REN). Empty: ASIB sign-in is unavailable in http mode. */
+  WH24_VIEW_ASIB_USERS: z.string().default(''),
+  /** Gateway records: mock (memory, default) or wh24 (needs backend/config/gateway-wh24.json filled in). */
+  GATEWAY_MODE: z.enum(['mock', 'wh24']).default('mock'),
+  /** WF-02 purpose for ASIB staff sign-in codes (TODO_FROM_REN: confirm the option exists in WF-02). */
+  WH24_WF02_ASIB_PURPOSE: z.string().default('ASIB Sign-in'),
   WH24_VIEW_INSURERS: z.string().default(''),
   WH24_VIEW_FINANCE_PARTNERS: z.string().default(''),
   WH24_VIEW_PACKAGES: z.string().default(''),

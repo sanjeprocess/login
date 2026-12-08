@@ -74,31 +74,31 @@ export class HttpApi implements GatewayApi {
   }
 
   checkChassis(token: string, chassisNo: string) {
-    return this.call<{ exists: boolean }>('GET', `/requests/chassis/${encodeURIComponent(chassisNo)}`, { token });
+    return this.call<{ exists: boolean }>('GET', `/legacy/requests/chassis/${encodeURIComponent(chassisNo)}`, { token });
   }
   submitRequest(token: string, payload: RequestPayload) {
-    return this.call<{ requestNo: string }>('POST', '/requests', { token, body: payload });
+    return this.call<{ requestNo: string }>('POST', '/legacy/requests', { token, body: payload });
   }
 
   getInsurerResponse(token: string, requestNo: string) {
-    return this.call<InsurerResponseView>('GET', `/insurer/requests/${this.enc(requestNo)}/response`, { token });
+    return this.call<InsurerResponseView>('GET', `/legacy/insurer/requests/${this.enc(requestNo)}/response`, { token });
   }
   submitInsurerResponse(token: string, requestNo: string, input: InsurerResponseInput) {
-    return this.call<void>('POST', `/insurer/requests/${this.enc(requestNo)}/response`, { token, body: input });
+    return this.call<void>('POST', `/legacy/insurer/requests/${this.enc(requestNo)}/response`, { token, body: input });
   }
 
   getCompare(token: string, requestNo: string) {
-    return this.call<CompareView>('GET', `/finance/requests/${this.enc(requestNo)}/offers`, { token });
+    return this.call<CompareView>('GET', `/legacy/finance/requests/${this.enc(requestNo)}/offers`, { token });
   }
   selectPackage(token: string, requestNo: string, p: { insurer: string; packageRef: string }) {
-    return this.call<{ mobileLast3: string }>('POST', `/finance/requests/${this.enc(requestNo)}/select`, { token, body: p });
+    return this.call<{ mobileLast3: string }>('POST', `/legacy/finance/requests/${this.enc(requestNo)}/select`, { token, body: p });
   }
   verifyCustomerOtp(token: string, requestNo: string, code: string) {
-    return this.call<VerifyCustomerOtpResult>('POST', `/finance/requests/${this.enc(requestNo)}/customer-otp`, { token, body: { code } });
+    return this.call<VerifyCustomerOtpResult>('POST', `/legacy/finance/requests/${this.enc(requestNo)}/customer-otp`, { token, body: { code } });
   }
 
   getBinding(token: string, requestNo: string) {
-    return this.call<BindingView>('GET', `/insurer/requests/${this.enc(requestNo)}/binding`, { token });
+    return this.call<BindingView>('GET', `/legacy/insurer/requests/${this.enc(requestNo)}/binding`, { token });
   }
   submitBinding(token: string, requestNo: string, input: BindingInput) {
     const form = new FormData();
@@ -109,13 +109,13 @@ export class HttpApi implements GatewayApi {
     form.append('policyExpiryDate', input.policyExpiryDate);
     input.policyFiles.forEach((f) => form.append('policyFiles', f));
     if (input.remarks) form.append('remarks', input.remarks);
-    return this.call<void>('POST', `/insurer/requests/${this.enc(requestNo)}/binding`, { token, form });
+    return this.call<void>('POST', `/legacy/insurer/requests/${this.enc(requestNo)}/binding`, { token, form });
   }
 
   getPayment(token: string, requestNo: string) {
-    return this.call<PaymentView>('GET', `/insurer/requests/${this.enc(requestNo)}/payment`, { token });
+    return this.call<PaymentView>('GET', `/legacy/insurer/requests/${this.enc(requestNo)}/payment`, { token });
   }
   submitPayment(token: string, requestNo: string, input: PaymentInput) {
-    return this.call<void>('POST', `/insurer/requests/${this.enc(requestNo)}/payment`, { token, body: input });
+    return this.call<void>('POST', `/legacy/insurer/requests/${this.enc(requestNo)}/payment`, { token, body: input });
   }
 }

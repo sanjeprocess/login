@@ -3,10 +3,14 @@ export type Purpose = 'finance_signin' | 'insurer_signin';
 export interface SessionUser {
   name: string;
   email: string;
-  role: 'finance' | 'insurer';
-  /** User ID (userCode) from the finance users or insurer users view. */
+  /** finance = Partner (finance company user), insurer, asib = Aitken Spence Insurance Brokers staff. */
+  role: 'finance' | 'insurer' | 'asib';
+  /** User ID (userCode) from the finance, insurer or ASIB users view. */
   userCode?: string;
   partner?: string;
+  /** Partner organisation code and branch: every partner query is filtered by both. */
+  partnerCode?: string;
+  branch?: string;
   insurer?: string;
   insurerCode?: string;
   department?: string;

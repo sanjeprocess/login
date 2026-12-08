@@ -802,7 +802,7 @@ async function createBisectPhase(): Promise<void> {
   const keyOf = (id: string) => (id === 'title' ? 'title' : field(id));
 
   console.log(`Sample request (same as npm run e2e): package ${picked.pkg.packageRef}, sumInsured ${picked.sumInsured}`);
-  console.log('\n1. Create body (POST /api/requests -> WF-01 cards):');
+  console.log('\n1. Create body (POST /api/legacy/requests -> WF-01 cards):');
   for (const [id, value] of Object.entries(designFields)) {
     const shown = REDACTED_IDS.has(id) ? '[redacted]'
       : SHOW_VALUE_IDS.has(id) || typeof value === 'boolean' ? JSON.stringify(value)

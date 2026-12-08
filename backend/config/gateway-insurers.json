@@ -1,0 +1,62 @@
+{
+  "_comment": "Demo insurers for the gateway (mock mode and until Ren's ds_insurer rows exist). Codes match the insurer users' insurerCode. rates: comprehensive rate change in percentage points against Insurer_A_Motor_Pricing.xlsx, and the policy fee.",
+  "insurers": [
+    {
+      "code": "INSA",
+      "name": "Insurer A",
+      "active": true,
+      "products": "Motor, Travel, Fire",
+      "pricingMethod": "Macro",
+      "bindingMethod": "Portal",
+      "pricingVersion": "INS-A-v1",
+      "rates": { "compPoints": 0, "policyFee": 500 },
+      "acceptReferrals": true,
+      "referralHours": 4,
+      "quoteApiUrl": "",
+      "excess": { "COMP": 30000, "TPFT": 15000, "TP": 0 },
+      "exclusions": {
+        "COMP": ["Racing, rallies and speed tests", "Unlicensed drivers"],
+        "TPFT": ["Accidental damage to own vehicle", "Fire from electrical fault"],
+        "TP": ["Any damage to own vehicle", "Driver injury"]
+      }
+    },
+    {
+      "code": "INSB",
+      "name": "Insurer B",
+      "active": true,
+      "products": "Motor, Personal Accident",
+      "pricingMethod": "Macro",
+      "bindingMethod": "Portal",
+      "pricingVersion": "INS-B-v1",
+      "rates": { "compPoints": 0.2, "policyFee": 750 },
+      "acceptReferrals": true,
+      "referralHours": 4,
+      "quoteApiUrl": "",
+      "excess": { "COMP": 25000, "TPFT": 20000, "TP": 0 },
+      "exclusions": {
+        "COMP": ["Driving under the influence", "Wear, tear and mechanical breakdown"],
+        "TPFT": ["Accidental damage to own vehicle", "Partial theft"],
+        "TP": ["Any damage to own vehicle", "Driver injury"]
+      }
+    },
+    {
+      "code": "INSC",
+      "name": "Insurer C",
+      "active": true,
+      "products": "Motor, Fire, Travel",
+      "pricingMethod": "Macro",
+      "bindingMethod": "Portal",
+      "pricingVersion": "INS-C-v1",
+      "rates": { "compPoints": -0.1, "policyFee": 600 },
+      "acceptReferrals": true,
+      "referralHours": 4,
+      "quoteApiUrl": "",
+      "excess": { "COMP": 40000, "TPFT": 20000, "TP": 0 },
+      "exclusions": {
+        "COMP": ["Hybrid battery older than 8 years", "Driving outside Sri Lanka"],
+        "TPFT": ["Accidental damage to own vehicle", "Theft of accessories only"],
+        "TP": ["Any damage to own vehicle", "Driver injury"]
+      }
+    }
+  ]
+}

@@ -336,9 +336,9 @@ try {
   };
   if (!requestNo) {
     await record('1 Screen 1: create request', () => cardId, () => `requestNo=${requestNo}`, REQUEST_STATUS.awaitingQuotes, async () => {
-      const response = await request(app).post('/api/requests').set('Authorization', `Bearer ${financeToken}`)
+      const response = await request(app).post('/api/legacy/requests').set('Authorization', `Bearer ${financeToken}`)
         .send(buildSampleRequest(pkg, sumInsured, customerMobile));
-      expectHttp(response, 201, 'POST /api/requests');
+      expectHttp(response, 201, 'POST /api/legacy/requests');
       requestNo = String(response.body.requestNo ?? '');
       if (!requestNo) throw new StepFailure('No requestNo in the response.', 'requestNo (the created WF-01 card id)', { status: response.status, body: response.body });
       cardId = requestNo;
@@ -368,7 +368,7 @@ try {
     if (statusBefore !== REQUEST_STATUS.awaitingQuotes) {
       throw new StepFailure(`Status after Broker Review is "${statusBefore}".`, `A3 status "${REQUEST_STATUS.awaitingQuotes}" (WorkHub24 no longer sets status)`);
     }
-    const view = await request(app).get(`/api/insurer/requests/${requestNo}/response`).set('Authorization', `Bearer ${insurerToken}`);
+    const view = await request(app).get(`/api/legacy/insurer/requests/${requestNo}/response`).set('Authorization', `Bearer ${insurerToken}`);
     expectHttp(view, 200, 'GET Screen 2');
     const refs = (view.body.recommended ?? []).map((item: { packageRef: string }) => item.packageRef);
     if (!refs.includes(pkg.packageRef)) throw new StepFailure(`Package not recommended (got ${JSON.stringify(refs)}).`, `${pkg.packageRef} in Screen 2 recommended packages`);
@@ -383,7 +383,7 @@ try {
     }
     offeredRefs = [...body.packageRefs, ...(body.newPackage ? ['(new package)'] : [])];
     console.log(`      offering: ${offeredRefs.join(', ')}`);
-    const submit = await request(app).post(`/api/insurer/requests/${requestNo}/response`).set('Authorization', `Bearer ${insurerToken}`)
+    const submit = await request(app).post(`/api/legacy/insurer/requests/${requestNo}/response`).set('Authorization', `Bearer ${insurerToken}`)
       .send(body);
     expectHttp(submit, 204, 'POST Screen 2 response');
     const after = await waitForTask(cardId, 'Awaiting Package Selection', TASK_WAIT_MS);
@@ -401,7 +401,7 @@ try {
   }
   let offerCount = 0;
   await record('4a Screen 3: list offers and select', cardId, () => `offers=${offerCount}`, REQUEST_STATUS.awaitingConsent, async () => {
-    const offers = await request(app).get(`/api/finance/requests/${requestNo}/offers`).set('Authorization', `Bearer ${financeToken}`);
+    const offers = await request(app).get(`/api/legacy/finance/requests/${requestNo}/offers`).set('Authorization', `Bearer ${financeToken}`);
     expectHttp(offers, 200, 'GET Screen 3 offers');
     const list = (offers.body.offers ?? []) as { insurer: string; packageRef: string; total: number }[];
     offerCount = list.length;
@@ -411,7 +411,7 @@ try {
     }
     const offer = list.find((item) => item.packageRef === pkg.packageRef);
     if (!offer) throw new StepFailure('Offered package missing from Screen 3.', `offer with packageRef ${pkg.packageRef}`, { status: offers.status, body: list.map((item) => item.packageRef) });
-    const select = await request(app).post(`/api/finance/requests/${requestNo}/select`).set('Authorization', `Bearer ${financeToken}`)
+    const select = await request(app).post(`/api/legacy/finance/requests/${requestNo}/select`).set('Authorization', `Bearer ${financeToken}`)
       .send({ insurer: offer.insurer, packageRef: offer.packageRef });
     expectHttp(select, 200, 'POST Screen 3 select');
     const after = await waitForTask(cardId, 'Awaiting OTP Verification', TASK_WAIT_MS);
@@ -421,7 +421,7 @@ try {
     // The backend stores the customer code on the WF-01 card (I6 customerOTP) when the package is selected.
     const code = String((await client.getItem(cardId)).fields.I6 ?? '');
     if (!/^\d{6}$/.test(code)) throw new StepFailure('Customer code on the card is missing or not 6 digits (value not shown).', 'I6 customerOTP = 6 digits');
-    const verify = await request(app).post(`/api/finance/requests/${requestNo}/customer-otp`).set('Authorization', `Bearer ${financeToken}`).send({ code });
+    const verify = await request(app).post(`/api/legacy/finance/requests/${requestNo}/customer-otp`).set('Authorization', `Bearer ${financeToken}`).send({ code });
     expectHttp(verify, 200, 'POST Screen 3 customer-otp');
     if (verify.body.result !== 'verified') throw new StepFailure(`Result was ${String(verify.body.result)}.`, 'result "verified"', { status: verify.status, body: verify.body });
     const after = await waitForTask(cardId, 'Awaiting Policy Upload', TASK_WAIT_MS);
@@ -441,7 +441,7 @@ try {
     expiry.setFullYear(expiry.getFullYear() + 1);
     expiry.setDate(expiry.getDate() - 1);
     const stamp = Date.now().toString(36).toUpperCase();
-    const binding = await request(app).post(`/api/insurer/requests/${requestNo}/binding`).set('Authorization', `Bearer ${insurerToken}`)
+    const binding = await request(app).post(`/api/legacy/insurer/requests/${requestNo}/binding`).set('Authorization', `Bearer ${insurerToken}`)
       .field('quotationRef', `E2E-Q-${stamp}`)
       .field('policyNumber', `E2E-POL-${stamp}`)
       .field('policyStartDate', start)
