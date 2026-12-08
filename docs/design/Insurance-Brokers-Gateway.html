@@ -1,0 +1,1477 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Insurance Brokers Gateway · all screens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:Inter,system-ui,sans-serif;color:#14213D;background:#E9EDF3;display:flex}
+a{color:#0055A5}
+#index{flex:0 0 290px;height:100vh;overflow-y:auto;background:#FFFFFF;border-right:1px solid #D5DAE3;padding:20px 14px 40px}
+#index h1{font-size:17px;margin:0 6px 4px;font-weight:700}
+#index p.lead{font-size:13px;color:#5B6577;margin:0 6px 16px;line-height:1.5}
+#index h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#5B6577;margin:18px 6px 6px;font-weight:600}
+#index button{display:block;width:100%;text-align:left;border:none;background:none;font:inherit;font-size:14px;color:#14213D;padding:8px 10px;border-radius:10px;cursor:pointer;line-height:1.35}
+#index button:hover{background:#EEF4FB}
+#index button[aria-current="true"]{background:#0055A5;color:#fff;font-weight:600}
+#index .search{width:100%;height:40px;border:1px solid #8792A6;border-radius:999px;padding:0 14px;font:inherit;font-size:14px;margin:0 0 6px}
+#viewer{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column}
+#bar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;background:#14213D;color:#fff}
+#bar .t{font-size:15px;font-weight:600}
+#bar .g{font-size:13px;color:#A9C8EA}
+#bar .nav{display:flex;gap:8px}
+#bar .nav button{height:36px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:transparent;color:#fff;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+#bar .nav button:hover{background:rgba(255,255,255,.1)}
+#stage{flex:1;overflow:auto;padding:24px}
+#frame{margin:0 auto;background:#F5F7FA;box-shadow:0 2px 12px rgba(20,33,61,.12);border-radius:12px;overflow:hidden}
+#frame.phone{border-radius:28px;border:8px solid #14213D}
+@media print{#index,#bar{display:none}#stage{overflow:visible;padding:0}body{display:block;background:#fff}#viewer{height:auto}}
+</style>
+</head>
+<body>
+<nav id="index" aria-label="Screens"></nav>
+<div id="viewer">
+<div id="bar"><div><div class="t" id="bt"></div><div class="g" id="bg"></div></div><div class="nav"><button type="button" id="prev">← Previous</button><button type="button" id="reset">Reset screen</button><button type="button" id="next">Next →</button></div></div>
+<div id="stage"><div id="frame"></div></div>
+</div>
+<script type="text/x-template" id="tpl-Main"><div style="min-height: 100vh; background: #F5F7FA; color: #14213D; font-family: Inter, system-ui, sans-serif; display: flex; align-items: stretch; gap: 20px; padding: {{pad}}; box-sizing: border-box">
+
+<sc-if value="{{wide}}" hint-placeholder-val="{{ true }}">
+<nav aria-label="Main menu" style="flex: 0 0 252px; background: #14213D; color: #FFFFFF; border-radius: 20px; padding: 24px 14px 18px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; align-items: center; gap: 12px; padding: 0 10px 22px">
+<span style="flex: none; width: 40px; height: 40px; border-radius: 12px; background: #0055A5; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700">IBG</span>
+<span style="display: flex; flex-direction: column; font-size: 15px; font-weight: 600; line-height: 1.25"><span>Insurance Brokers</span><span>Gateway</span></span>
+</div>
+<sc-for list="{{menu}}" as="m" hint-placeholder-count="6">
+<sc-if value="{{m.isGroup}}" hint-placeholder-val="{{ false }}"><span style="padding: 16px 16px 6px; font-size: 13px; font-weight: 600; color: #A9C8EA">{{m.label}}</span></sc-if>
+<sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
+<a href="{{m.href}}" onClick="{{m.go}}" aria-current="{{m.aria}}" style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-radius: 999px; background: {{m.bg}}; color: {{m.fg}}; font-size: 15px; font-weight: {{m.w}}; text-decoration: none">
+<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{m.icon}}"></path></svg>
+<span style="flex: 1">{{m.label}}</span>
+<sc-if value="{{m.hasCount}}" hint-placeholder-val="{{ false }}"><span style="min-width: 24px; height: 22px; padding: 0 7px; box-sizing: border-box; border-radius: 999px; background: {{m.cBg}}; color: {{m.cFg}}; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{m.count}}</span></sc-if>
+</a>
+</sc-if>
+</sc-for>
+<div style="margin-top: auto; padding-top: 18px; display: flex; flex-direction: column; gap: 2px">
+<a href="#settings" style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-radius: 999px; color: #D6E5F5; font-size: 15px; text-decoration: none"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7.6 7.6 0 01-2.1 1.2L14.7 21h-4l-.3-2.4a7.6 7.6 0 01-2.1-1.2l-1.9.7-2-3.4 1.6-1.2a7.7 7.7 0 010-2.4L4.4 9.9l2-3.4 1.9.7a7.6 7.6 0 012.1-1.2L10.7 3h4l.3 2.4a7.6 7.6 0 012.1 1.2l1.9-.7 2 3.4-1.6 1.2a7.7 7.7 0 010 2.4z"></path></svg>Settings</a>
+<a href="#support" style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-radius: 999px; color: #D6E5F5; font-size: 15px; text-decoration: none"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 100-18 9 9 0 000 18zM9.5 9.2a2.5 2.5 0 014.9.6c0 1.6-2.4 2.1-2.4 3.7M12 17h.01"></path></svg>Support</a>
+</div>
+</nav>
+</sc-if>
+
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 20px; padding: {{innerPad}}">
+
+<sc-if value="{{compact}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 10px 10px 14px; background: #14213D; color: #FFFFFF; border-radius: 16px">
+<span style="display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600"><span style="width: 34px; height: 34px; border-radius: 10px; background: #0055A5; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700">IBG</span>Brokers Gateway</span>
+<span style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="Notifications" style="width: 44px; height: 44px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.24); background: transparent; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"></path></svg></button>
+<button type="button" aria-label="Open menu" style="width: 44px; height: 44px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.24); background: transparent; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></button>
+</span>
+</div>
+</sc-if>
+
+<header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; padding-top: {{headTop}}">
+<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+<h1 style="margin: 0; font-size: {{h1Size}}; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em">{{h.pre}}<span style="color: #0055A5">{{h.accent}}</span></h1>
+<p style="margin: 0; font-size: 15px; color: #5B6577">{{h.sub}}</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<sc-if value="{{h.hasBtn}}" hint-placeholder-val="{{ false }}">
+<a href="{{h.btnHref}}" onClick="{{h.btnGo}}" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 999px; background: #0055A5; color: #FFFFFF; font-size: 15px; font-weight: 600; text-decoration: none; white-space: nowrap"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{h.btnIcon}}"></path></svg>{{h.btn}}</a>
+</sc-if>
+<sc-if value="{{wide}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; align-items: center; gap: 12px">
+<button type="button" aria-label="Notifications" style="position: relative; width: 44px; height: 44px; border-radius: 999px; border: 1px solid #D5DAE3; background: #FFFFFF; color: #14213D; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"></path></svg><span style="position: absolute; top: 10px; right: 11px; width: 8px; height: 8px; border-radius: 50%; background: #C2273B; border: 2px solid #FFFFFF"></span></button>
+<button type="button" aria-label="Settings" style="width: 44px; height: 44px; border-radius: 999px; border: 1px solid #D5DAE3; background: #FFFFFF; color: #14213D; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7.6 7.6 0 01-2.1 1.2L14.7 21h-4l-.3-2.4a7.6 7.6 0 01-2.1-1.2l-1.9.7-2-3.4 1.6-1.2a7.7 7.7 0 010-2.4L4.4 9.9l2-3.4 1.9.7a7.6 7.6 0 012.1-1.2L10.7 3h4l.3 2.4a7.6 7.6 0 012.1 1.2l1.9-.7 2 3.4-1.6 1.2a7.7 7.7 0 010 2.4z"></path></svg></button>
+<div style="display: flex; align-items: center; gap: 10px; padding-left: 6px">
+<span style="width: 44px; height: 44px; border-radius: 50%; background: #D6E5F5; color: #003870; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700">{{user.ini}}</span>
+<span style="display: flex; flex-direction: column"><span style="font-size: 15px; font-weight: 600">{{user.name}}</span><span style="font-size: 13px; color: #5B6577">{{user.org}}</span></span>
+</div>
+</div>
+</sc-if>
+</div>
+</header>
+
+<main style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; align-items: start">
+<sc-for list="{{blocks}}" as="b" hint-placeholder-count="4">
+<section aria-label="{{b.aria}}" style="grid-column: span {{b.span}}; min-width: 0; background: {{b.cardBg}}; border: {{b.cardBorder}}; border-radius: 20px; padding: {{b.pad}}; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px">
+
+<sc-if value="{{b.hasHead}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<h2 style="margin: 0; font-size: 17px; font-weight: 600">{{b.title}}</h2>
+<sc-if value="{{b.hasSub}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 14px; color: #5B6577">{{b.sub}}</p></sc-if>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<sc-if value="{{b.hasSeg}}" hint-placeholder-val="{{ false }}">
+<div role="group" aria-label="{{b.title}} view" style="display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 999px; background: #EEF1F5">
+<sc-for list="{{b.seg}}" as="o" hint-placeholder-count="3"><button type="button" aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="height: 36px; padding: 0 14px; border: none; border-radius: 999px; background: {{o.bg}}; color: {{o.fg}}; font: inherit; font-size: 14px; font-weight: {{o.w}}; cursor: pointer; white-space: nowrap">{{o.l}}</button></sc-for>
+</div>
+</sc-if>
+<sc-if value="{{b.hasLink}}" hint-placeholder-val="{{ false }}"><a href="#{{b.id}}" onClick="{{b.linkGo}}" style="display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid #8792A6; color: #0055A5; font-size: 14px; font-weight: 600; text-decoration: none; white-space: nowrap">{{b.link}}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"></path></svg></a></sc-if>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{b.isKpi}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px">
+<span style="font-size: 15px; font-weight: 500; color: #5B6577">{{b.label}}</span>
+<span style="flex: none; width: 40px; height: 40px; border-radius: 12px; background: {{b.iconBg}}; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="{{b.iconFg}}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{b.icon}}"></path></svg></span>
+</div>
+<span style="font-size: 34px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums">{{b.value}}</span>
+<span style="font-size: 14px; font-weight: 500; color: {{b.noteFg}}">{{b.note}}</span>
+</sc-if>
+
+<sc-if value="{{b.isToolbar}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<label style="flex: 1 1 260px; max-width: 420px; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid #8792A6; background: #FFFFFF; box-sizing: border-box">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5B6577" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 18a7 7 0 100-14 7 7 0 000 14zM21 21l-5-5"></path></svg>
+<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search</span>
+<input type="search" placeholder="{{b.search}}" style="flex: 1; min-width: 0; border: none; outline: none; font: inherit; font-size: 15px; color: #14213D; background: transparent">
+</label>
+<sc-for list="{{b.chips}}" as="c" hint-placeholder-count="4"><button type="button" aria-pressed="{{c.on}}" onClick="{{c.pick}}" style="display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 999px; border: {{c.border}}; background: {{c.bg}}; color: {{c.fg}}; font: inherit; font-size: 14px; font-weight: {{c.w}}; cursor: pointer; white-space: nowrap">{{c.l}}<sc-if value="{{c.drop}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></sc-if></button></sc-for>
+<sc-if value="{{b.hasSeg}}" hint-placeholder-val="{{ false }}">
+<div role="group" aria-label="Range" style="margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 999px; background: #FFFFFF; border: 1px solid #D5DAE3">
+<sc-for list="{{b.seg}}" as="o" hint-placeholder-count="3"><button type="button" aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="height: 34px; padding: 0 14px; border: none; border-radius: 999px; background: {{o.bg}}; color: {{o.fg}}; font: inherit; font-size: 14px; font-weight: {{o.w}}; cursor: pointer; white-space: nowrap">{{o.l}}</button></sc-for>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{b.isTable}}" hint-placeholder-val="{{ false }}">
+<div style="overflow-x: auto; margin: 0 -8px">
+<table style="width: 100%; min-width: {{b.minW}}; border-collapse: collapse; font-size: 14px">
+<caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">{{b.title}}</caption>
+<thead><tr><sc-for list="{{b.cols}}" as="c" hint-placeholder-count="6"><th scope="col" style="text-align: {{c.align}}; padding: 10px 8px; font-size: 13px; font-weight: 600; color: #5B6577; border-bottom: 1px solid #D5DAE3; white-space: nowrap">{{c.l}}</th></sc-for></tr></thead>
+<tbody>
+<sc-for list="{{b.rows}}" as="r" hint-placeholder-count="5">
+<tr style="background: {{r.bg}}">
+<sc-for list="{{r.cells}}" as="x" hint-placeholder-count="6">
+<td style="padding: 12px 8px; border-bottom: 1px solid #EEF1F5; text-align: {{x.align}}; font-weight: {{x.w}}; color: {{x.fg}}; white-space: {{x.ws}}; vertical-align: middle; font-variant-numeric: tabular-nums">
+<sc-if value="{{x.isText}}" hint-placeholder-val="{{ true }}">{{x.v}}<sc-if value="{{x.hasSub}}" hint-placeholder-val="{{ false }}"><span style="display: block; font-size: 13px; font-weight: 400; color: #5B6577">{{x.sub}}</span></sc-if></sc-if>
+<sc-if value="{{x.isLink}}" hint-placeholder-val="{{ false }}"><a href="#open" onClick="{{x.go}}" style="color: #0055A5; font-weight: 600; text-decoration: none">{{x.v}}</a></sc-if>
+<sc-if value="{{x.isChip}}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: {{x.bg}}; color: {{x.fg}}; font-size: 13px; font-weight: 600; white-space: nowrap"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{x.fg}}"></span>{{x.v}}</span></sc-if>
+<sc-if value="{{x.isChips}}" hint-placeholder-val="{{ false }}"><span style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{x.list}}" as="cc" hint-placeholder-count="1"><span style="display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: {{cc.bg}}; color: {{cc.fg}}; font-size: 13px; font-weight: 600; white-space: nowrap">{{cc.v}}</span></sc-for></span></sc-if>
+<sc-if value="{{x.isBtn}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{x.go}}" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid #8792A6; background: #FFFFFF; color: #0055A5; font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer">{{x.v}}</button></sc-if>
+</td>
+</sc-for>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+<sc-if value="{{b.hasFoot}}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; color: #5B6577"><span>{{b.foot}}</span><span style="display: flex; gap: 8px"><button type="button" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid #D5DAE3; background: #FFFFFF; color: #14213D; font: inherit; font-size: 14px">Previous</button><button type="button" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid #8792A6; background: #FFFFFF; color: #14213D; font: inherit; font-size: 14px; font-weight: 600">Next</button></span></div></sc-if>
+</sc-if>
+
+<sc-if value="{{b.isList}}" hint-placeholder-val="{{ false }}">
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column">
+<sc-for list="{{b.items}}" as="it" hint-placeholder-count="4">
+<li style="display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: {{it.line}}">
+<sc-if value="{{it.hasAv}}" hint-placeholder-val="{{ true }}"><span style="flex: none; width: 40px; height: 40px; border-radius: 12px; background: {{it.avBg}}; color: {{it.avFg}}; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700">{{it.av}}</span></sc-if>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+<sc-if value="{{it.hasTo}}" hint-placeholder-val="{{ false }}"><a href="#open" onClick="{{it.go}}" style="font-size: 15px; font-weight: 600; color: #14213D; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{it.t}}</a></sc-if>
+<sc-if value="{{it.noTo}}" hint-placeholder-val="{{ true }}"><span style="font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{it.t}}</span></sc-if>
+<span style="font-size: 13px; color: #5B6577; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{it.s}}</span>
+<sc-if value="{{it.hasBar}}" hint-placeholder-val="{{ false }}"><span style="display: block; height: 8px; margin-top: 4px; border-radius: 999px; background: #EEF1F5; overflow: hidden"><span style="display: block; height: 100%; width: {{it.bar}}; border-radius: 999px; background: {{it.barC}}"></span></span></sc-if>
+</div>
+<div style="flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right">
+<sc-if value="{{it.hasV}}" hint-placeholder-val="{{ true }}"><span style="font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap">{{it.v}}</span></sc-if>
+<sc-if value="{{it.hasChip}}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: {{it.cBg}}; color: {{it.cFg}}; font-size: 13px; font-weight: 600; white-space: nowrap"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{it.cFg}}"></span>{{it.chip}}</span></sc-if>
+<sc-if value="{{it.hasVs}}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; color: {{it.vsFg}}; white-space: nowrap">{{it.vs}}</span></sc-if>
+</div>
+</li>
+</sc-for>
+</ul>
+</sc-if>
+
+<sc-if value="{{b.isMinis}}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{b.items}}" as="it" hint-placeholder-count="4">
+<a href="#open" onClick="{{it.go}}" style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 16px; border: 1px solid #E4E7EC; background: #F5F7FA; color: #14213D; text-decoration: none">
+<span style="font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums">{{it.v}}</span>
+<span style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: {{it.cBg}}; color: {{it.cFg}}; font-size: 13px; font-weight: 600"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{it.cFg}}"></span>{{it.l}}</span>
+<span style="font-size: 13px; color: #5B6577">{{it.s}}</span>
+</a>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{b.isChart}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; gap: 18px; font-size: 14px; color: #5B6577">
+<sc-for list="{{b.legend}}" as="lg" hint-placeholder-count="2"><span style="display: flex; align-items: center; gap: 8px"><span style="width: 14px; height: 4px; border-radius: 2px; background: {{lg.c}}"></span>{{lg.n}}</span></sc-for>
+</div>
+<div style="display: flex; gap: 10px">
+<div style="flex: none; width: 44px; height: 240px; display: flex; flex-direction: column; justify-content: space-between; font-size: 13px; color: #5B6577; text-align: right">
+<sc-for list="{{b.yl}}" as="y" hint-placeholder-count="5"><span style="line-height: 1; margin-top: -6px">{{y}}</span></sc-for>
+</div>
+<div style="position: relative; flex: 1; min-width: 0; height: 240px">
+<svg viewBox="0 0 1000 240" preserveAspectRatio="none" width="100%" height="240" aria-hidden="true" style="display: block">
+<path d="M0 1H1000M0 60H1000M0 120H1000M0 180H1000M0 239H1000" stroke="#E4E7EC" stroke-width="1" vector-effect="non-scaling-stroke"></path>
+<path d="{{b.a1}}" fill="#0055A5" fill-opacity="0.10"></path>
+<path d="{{b.l2}}" fill="none" stroke="#0E7C86" stroke-width="2.5" stroke-dasharray="6 5" vector-effect="non-scaling-stroke" stroke-linejoin="round"></path>
+<path d="{{b.l1}}" fill="none" stroke="#0055A5" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"></path>
+<path d="{{b.cursor}}" stroke="#14213D" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"></path>
+</svg>
+<span style="position: absolute; left: {{b.tipL}}; top: {{b.tipT}}; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #FFFFFF; border: 3px solid #0055A5; box-sizing: border-box"></span>
+<div style="position: absolute; left: {{b.tipL}}; top: {{b.tipT}}; transform: translate(-50%, calc(-100% - 16px)); padding: 8px 12px; border-radius: 12px; background: #14213D; color: #FFFFFF; font-size: 13px; white-space: nowrap; display: flex; flex-direction: column; gap: 2px"><span style="color: #D6E5F5">{{b.tipLabel}}</span><span style="font-size: 15px; font-weight: 600">{{b.tipValue}}</span></div>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; padding-left: 54px; font-size: 13px; color: #5B6577">
+<sc-for list="{{b.xl}}" as="xx" hint-placeholder-count="6"><span>{{xx}}</span></sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{b.isKv}}" hint-placeholder-val="{{ false }}">
+<dl style="margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min({{b.kvMin}}, 100%), 1fr)); gap: 16px 24px">
+<sc-for list="{{b.items}}" as="it" hint-placeholder-count="4">
+<div style="display: flex; flex-direction: column; gap: 3px; min-width: 0">
+<dt style="font-size: 13px; color: #5B6577">{{it.k}}</dt>
+<dd style="margin: 0; font-size: {{it.size}}; font-weight: {{it.w}}; overflow-wrap: anywhere; font-variant-numeric: tabular-nums">
+<sc-if value="{{it.isChip}}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: {{it.bg}}; color: {{it.fg}}; font-size: 13px; font-weight: 600"><span style="width: 6px; height: 6px; border-radius: 50%; background: {{it.fg}}"></span>{{it.v}}</span></sc-if>
+<sc-if value="{{it.isText}}" hint-placeholder-val="{{ true }}">{{it.v}}</sc-if>
+</dd>
+</div>
+</sc-for>
+</dl>
+</sc-if>
+
+<sc-if value="{{b.isTimeline}}" hint-placeholder-val="{{ false }}">
+<ol style="list-style: none; margin: 0; padding: 0">
+<sc-for list="{{b.items}}" as="it" hint-placeholder-count="4">
+<li style="display: flex; gap: 14px">
+<div style="display: flex; flex-direction: column; align-items: center">
+<span style="flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; box-sizing: border-box; background: {{it.dot}}; border: {{it.ring}}"></span>
+<sc-if value="{{it.hasLine}}" hint-placeholder-val="{{ true }}"><span style="width: 2px; flex: 1; min-height: 20px; margin: 4px 0; background: {{it.lineC}}"></span></sc-if>
+</div>
+<div style="padding-bottom: 16px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: {{it.w}}; color: {{it.fg}}">{{it.t}}</span><span style="font-size: 13px; color: #5B6577">{{it.s}}</span></div>
+</li>
+</sc-for>
+</ol>
+</sc-if>
+
+<sc-if value="{{b.isDocs}}" hint-placeholder-val="{{ false }}">
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{b.items}}" as="it" hint-placeholder-count="3">
+<li style="display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 12px; border-radius: 14px; border: 1px solid #E4E7EC; background: #F5F7FA">
+<span style="flex: none; width: 40px; height: 40px; border-radius: 10px; background: #FFFFFF; border: 1px solid #E4E7EC; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #0055A5">{{it.ext}}</span>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 500; overflow-wrap: anywhere">{{it.n}}</span><span style="font-size: 13px; color: #5B6577">{{it.m}}</span></span>
+<button type="button" style="flex: none; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid #8792A6; background: #FFFFFF; color: #0055A5; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer">{{it.a}}</button>
+</li>
+</sc-for>
+</ul>
+</sc-if>
+
+<sc-if value="{{b.isChecklist}}" hint-placeholder-val="{{ false }}">
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column">
+<sc-for list="{{b.items}}" as="it" hint-placeholder-count="4">
+<li style="display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: {{it.line}}">
+<span style="flex: none; width: 24px; height: 24px; border-radius: 50%; box-sizing: border-box; background: {{it.dot}}; border: {{it.ring}}; display: flex; align-items: center; justify-content: center"><sc-if value="{{it.done}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></sc-if></span>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 500">{{it.t}}</span><span style="font-size: 13px; color: #5B6577">{{it.s}}</span></span>
+<sc-if value="{{it.hasChip}}" hint-placeholder-val="{{ false }}"><span style="flex: none; display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: {{it.cBg}}; color: {{it.cFg}}; font-size: 13px; font-weight: 600; white-space: nowrap">{{it.chip}}</span></sc-if>
+</li>
+</sc-for>
+</ul>
+</sc-if>
+
+<sc-if value="{{b.isTiles}}" hint-placeholder-val="{{ false }}">
+<div role="radiogroup" aria-label="{{b.title}}" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 12px">
+<sc-for list="{{b.items}}" as="it" hint-placeholder-count="4">
+<button type="button" role="radio" aria-checked="{{it.on}}" onClick="{{it.pick}}" style="display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 18px; border-radius: 16px; border: {{it.border}}; background: {{it.bg}}; color: #14213D; font: inherit; text-align: left; cursor: pointer">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #FFFFFF; border: 1px solid #D6E5F5; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0055A5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{it.icon}}"></path></svg></span>
+<span style="font-size: 16px; font-weight: 600">{{it.t}}</span>
+<span style="font-size: 13px; color: #5B6577">{{it.s}}</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{b.isForm}}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 18px 20px">
+<sc-for list="{{b.fields}}" as="f" hint-placeholder-count="4">
+<div style="grid-column: {{f.col}}; display: flex; flex-direction: column; gap: 8px; min-width: 0">
+<sc-if value="{{f.isInput}}" hint-placeholder-val="{{ true }}">
+<label for="{{f.id}}" style="font-size: 14px; font-weight: 600">{{f.label}}</label>
+<div style="display: flex; align-items: stretch; height: 46px; box-sizing: border-box; border: 1px solid #8792A6; border-radius: 12px; background: {{f.bg}}; overflow: hidden">
+<sc-if value="{{f.hasPre}}" hint-placeholder-val="{{ false }}"><span style="display: flex; align-items: center; padding: 0 12px; background: #F5F7FA; border-right: 1px solid #D5DAE3; font-size: 14px; color: #5B6577">{{f.pre}}</span></sc-if>
+<input id="{{f.id}}" type="{{f.type}}" value="{{f.v}}" placeholder="{{f.ph}}" readOnly="{{f.ro}}" style="flex: 1; min-width: 0; border: none; outline: none; padding: 0 14px; font: inherit; font-size: 15px; color: #14213D; background: transparent">
+</div>
+</sc-if>
+<sc-if value="{{f.isSelect}}" hint-placeholder-val="{{ false }}">
+<label for="{{f.id}}" style="font-size: 14px; font-weight: 600">{{f.label}}</label>
+<select id="{{f.id}}" value="{{f.v}}" style="height: 46px; box-sizing: border-box; padding: 0 12px; border: 1px solid #8792A6; border-radius: 12px; font: inherit; font-size: 15px; color: #14213D; background: #FFFFFF">
+<sc-for list="{{f.opts}}" as="o" hint-placeholder-count="2"><option value="{{o}}">{{o}}</option></sc-for>
+</select>
+</sc-if>
+<sc-if value="{{f.isArea}}" hint-placeholder-val="{{ false }}">
+<label for="{{f.id}}" style="font-size: 14px; font-weight: 600">{{f.label}}</label>
+<textarea id="{{f.id}}" rows="3" value="{{f.v}}" placeholder="{{f.ph}}" style="box-sizing: border-box; padding: 12px 14px; border: 1px solid #8792A6; border-radius: 12px; font: inherit; font-size: 15px; line-height: 1.5; color: #14213D; background: #FFFFFF; resize: vertical"></textarea>
+</sc-if>
+<sc-if value="{{f.isSeg}}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 14px; font-weight: 600">{{f.label}}</span>
+<div role="group" aria-label="{{f.label}}" style="align-self: flex-start; display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 999px; background: #EEF1F5">
+<sc-for list="{{f.opts}}" as="o" hint-placeholder-count="2"><button type="button" aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="height: 38px; padding: 0 16px; border: none; border-radius: 999px; background: {{o.bg}}; color: {{o.fg}}; font: inherit; font-size: 14px; font-weight: {{o.w}}; cursor: pointer; white-space: nowrap">{{o.l}}</button></sc-for>
+</div>
+</sc-if>
+<sc-if value="{{f.isToggle}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border-radius: 14px; border: 1px solid #E4E7EC; background: #F5F7FA">
+<span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">{{f.label}}</span><span style="font-size: 13px; color: #5B6577">{{f.s}}</span></span>
+<button type="button" role="switch" aria-checked="{{f.on}}" aria-label="{{f.label}}" onClick="{{f.toggle}}" style="flex: none; position: relative; width: 48px; height: 28px; border-radius: 999px; border: none; background: {{f.trk}}; cursor: pointer"><span style="position: absolute; top: 3px; left: {{f.knob}}; width: 22px; height: 22px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(20, 33, 61, 0.3)"></span></button>
+</div>
+</sc-if>
+<sc-if value="{{f.isUpload}}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 14px; font-weight: 600">{{f.label}}</span>
+<sc-if value="{{f.hasFile}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 12px; border-radius: 14px; border: 1px solid #E4E7EC; background: #F5F7FA">
+<span style="flex: none; width: 40px; height: 40px; border-radius: 10px; background: #FFFFFF; border: 1px solid #E4E7EC; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #0055A5">{{f.ext}}</span>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 500; overflow-wrap: anywhere">{{f.v}}</span><span style="font-size: 13px; color: #5B6577">{{f.s}}</span></span>
+<button type="button" aria-label="Remove {{f.v}}" style="flex: none; width: 40px; height: 40px; border-radius: 999px; border: 1px solid #D5DAE3; background: #FFFFFF; color: #14213D; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+</sc-if>
+<sc-if value="{{f.noFile}}" hint-placeholder-val="{{ true }}">
+<label for="{{f.id}}" style="display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 14px; border: 1.5px dashed #8792A6; background: #FFFFFF; cursor: pointer">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0055A5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"></path></svg>
+<span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600; color: #0055A5">Choose file or drop it here</span><span style="font-size: 13px; color: #5B6577">{{f.s}}</span></span>
+</label>
+<input id="{{f.id}}" type="file" style="position: absolute; width: 1px; height: 1px; opacity: 0">
+</sc-if>
+</sc-if>
+<sc-if value="{{f.hasHint}}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; color: #5B6577">{{f.hint}}</span></sc-if>
+</div>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{b.isBanner}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 16px; background: {{b.tBg}}; color: {{b.tFg}}">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{b.tIcon}}"></path></svg>
+<span style="flex: 1 1 320px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 700">{{b.title}}</span><span style="font-size: 14px; line-height: 1.5">{{b.text}}</span></span>
+<sc-if value="{{b.hasBtn}}" hint-placeholder-val="{{ false }}"><button type="button" style="height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid currentColor; background: #FFFFFF; color: {{b.tFg}}; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap">{{b.btn}}</button></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{b.isButtons}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: {{b.justify}}; gap: 12px">
+<sc-for list="{{b.items}}" as="it" hint-placeholder-count="2"><button type="button" onClick="{{it.go}}" style="display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 22px; border-radius: 999px; border: {{it.border}}; background: {{it.bg}}; color: {{it.fg}}; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; white-space: nowrap">{{it.l}}</button></sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{b.isText}}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{b.items}}" as="p" hint-placeholder-count="1"><p style="margin: 0; font-size: 15px; line-height: 1.6">{{p}}</p></sc-for>
+</sc-if>
+
+<sc-if value="{{b.isPlaceholder}}" hint-placeholder-val="{{ false }}">
+<div style="min-height: 420px; border-radius: 16px; border: 1.5px dashed #8792A6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 24px">
+<span style="font-size: 16px; font-weight: 600">Screen content area</span>
+<span style="font-size: 14px; color: #5B6577">{{b.text}}</span>
+</div>
+</sc-if>
+
+</section>
+</sc-for>
+</main>
+</div>
+</div></script>
+<script type="text/x-template" id="tpl-Quote"><div style="min-height: 100vh; background: #F5F7FA; color: #14213D; font-family: Inter, system-ui, sans-serif; display: flex; align-items: stretch; gap: 20px; padding: {{pad}}; box-sizing: border-box">
+
+<sc-if value="{{wide}}" hint-placeholder-val="{{ true }}">
+<nav aria-label="Main menu" style="flex: 0 0 252px; background: #14213D; color: #FFFFFF; border-radius: 20px; padding: 24px 14px 18px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; align-items: center; gap: 12px; padding: 0 10px 22px">
+<span style="flex: none; width: 40px; height: 40px; border-radius: 12px; background: #0055A5; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700">IBG</span>
+<span style="display: flex; flex-direction: column; font-size: 15px; font-weight: 600; line-height: 1.25"><span>Insurance Brokers</span><span>Gateway</span></span>
+</div>
+<sc-for list="{{menu}}" as="m" hint-placeholder-count="5">
+<a href="{{m.href}}" aria-current="{{m.aria}}" style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-radius: 999px; background: {{m.bg}}; color: {{m.fg}}; font-size: 15px; font-weight: {{m.w}}; text-decoration: none">
+<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{m.icon}}"></path></svg>{{m.label}}</a>
+</sc-for>
+<div style="margin-top: auto; padding-top: 18px; display: flex; flex-direction: column; gap: 2px">
+<a href="#settings" style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-radius: 999px; color: #D6E5F5; font-size: 15px; text-decoration: none"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7.6 7.6 0 01-2.1 1.2L14.7 21h-4l-.3-2.4a7.6 7.6 0 01-2.1-1.2l-1.9.7-2-3.4 1.6-1.2a7.7 7.7 0 010-2.4L4.4 9.9l2-3.4 1.9.7a7.6 7.6 0 012.1-1.2L10.7 3h4l.3 2.4a7.6 7.6 0 012.1 1.2l1.9-.7 2 3.4-1.6 1.2a7.7 7.7 0 010 2.4z"></path></svg>Settings</a>
+<a href="#support" style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-radius: 999px; color: #D6E5F5; font-size: 15px; text-decoration: none"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 100-18 9 9 0 000 18zM9.5 9.2a2.5 2.5 0 014.9.6c0 1.6-2.4 2.1-2.4 3.7M12 17h.01"></path></svg>Support</a>
+</div>
+</nav>
+</sc-if>
+
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 20px; padding: {{innerPad}}">
+
+<sc-if value="{{compact}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 10px 10px 14px; background: #14213D; color: #FFFFFF; border-radius: 16px">
+<span style="display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600"><span style="width: 34px; height: 34px; border-radius: 10px; background: #0055A5; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700">IBG</span>Brokers Gateway</span>
+<button type="button" aria-label="Open menu" style="width: 44px; height: 44px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.24); background: transparent; color: #FFFFFF; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></button>
+</div>
+</sc-if>
+
+<header style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; padding-top: {{headTop}}">
+<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+<h1 style="margin: 0; font-size: {{h1Size}}; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em">Quick quote</h1>
+<p style="margin: 0; font-size: 15px; color: #5B6577">{{subtitle}}</p>
+</div>
+<sc-if value="{{wide}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; align-items: center; gap: 12px">
+<button type="button" aria-label="Notifications" style="width: 44px; height: 44px; border-radius: 999px; border: 1px solid #D5DAE3; background: #FFFFFF; color: #14213D; display: flex; align-items: center; justify-content: center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"></path></svg></button>
+<button type="button" aria-label="Settings" style="width: 44px; height: 44px; border-radius: 999px; border: 1px solid #D5DAE3; background: #FFFFFF; color: #14213D; display: flex; align-items: center; justify-content: center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7.6 7.6 0 01-2.1 1.2L14.7 21h-4l-.3-2.4a7.6 7.6 0 01-2.1-1.2l-1.9.7-2-3.4 1.6-1.2a7.7 7.7 0 010-2.4L4.4 9.9l2-3.4 1.9.7a7.6 7.6 0 012.1-1.2L10.7 3h4l.3 2.4a7.6 7.6 0 012.1 1.2l1.9-.7 2 3.4-1.6 1.2a7.7 7.7 0 010 2.4z"></path></svg></button>
+<div style="display: flex; align-items: center; gap: 10px; padding-left: 6px">
+<span style="width: 44px; height: 44px; border-radius: 50%; background: #D6E5F5; color: #003870; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700">NF</span>
+<span style="display: flex; flex-direction: column"><span style="font-size: 15px; font-weight: 600">Nadeesha Fernando</span><span style="font-size: 13px; color: #5B6577">BOC Leasing · Colombo 02</span></span>
+</div>
+</div>
+</sc-if>
+</header>
+
+<sc-if value="{{wide}}" hint-placeholder-val="{{ true }}">
+<nav aria-label="Quote steps" style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 20px; padding: 18px 20px; overflow-x: auto">
+<ol style="list-style: none; margin: 0; padding: 0; display: flex; align-items: flex-start; min-width: 1000px">
+<sc-for list="{{steps}}" as="s" hint-placeholder-count="11">
+<li style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; position: relative; text-align: center">
+<sc-if value="{{s.hasLine}}" hint-placeholder-val="{{ true }}"><span style="position: absolute; top: 14px; left: 50%; width: 100%; height: 2px; background: {{s.lineC}}"></span></sc-if>
+<button type="button" onClick="{{s.go}}" aria-current="{{s.aria}}" aria-label="Step {{s.n}}: {{s.label}}" style="position: relative; z-index: 1; width: 30px; height: 30px; border-radius: 50%; box-sizing: border-box; border: {{s.ring}}; background: {{s.bg}}; color: {{s.fg}}; font: inherit; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+<sc-if value="{{s.done}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></sc-if>
+<sc-if value="{{s.showN}}" hint-placeholder-val="{{ true }}">{{s.n}}</sc-if>
+</button>
+<span style="font-size: 13px; font-weight: {{s.w}}; color: {{s.tc}}; line-height: 1.3">{{s.label}}</span>
+</li>
+</sc-for>
+</ol>
+</nav>
+</sc-if>
+<sc-if value="{{compact}}" hint-placeholder-val="{{ false }}">
+<div style="background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; gap: 12px; font-size: 14px"><span style="font-weight: 600">Step {{stepN}} of 11 · {{stepLabel}}</span><span style="color: #5B6577">Next: {{nextLabel}}</span></div>
+<span style="display: block; height: 8px; border-radius: 999px; background: #EEF1F5; overflow: hidden"><span style="display: block; height: 100%; width: {{pct}}; border-radius: 999px; background: #0E7C86"></span></span>
+</div>
+</sc-if>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+<section aria-labelledby="q-h" style="flex: 999 1 600px; min-width: 0; background: #FFFFFF; border: 1px solid #E4E7EC; border-radius: 20px; display: flex; flex-direction: column">
+<div style="padding: {{cardPad}}; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h2 id="q-h" style="margin: 0; font-size: 22px; font-weight: 600">{{title}}</h2>
+<p style="margin: 0; font-size: 15px; color: #5B6577; line-height: 1.5">{{lede}}</p>
+</div>
+
+<sc-if value="{{isProduct}}" hint-placeholder-val="{{ true }}">
+<div role="radiogroup" aria-label="Product" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 14px">
+<sc-for list="{{products}}" as="t" hint-placeholder-count="4">
+<button type="button" role="radio" aria-checked="{{t.on}}" onClick="{{t.pick}}" style="display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 20px; border-radius: 18px; border: {{t.border}}; background: {{t.bg}}; color: #14213D; font: inherit; text-align: left; cursor: pointer">
+<span style="width: 48px; height: 48px; border-radius: 14px; background: {{t.iBg}}; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{{t.iFg}}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.icon}}"></path></svg></span>
+<span style="font-size: 17px; font-weight: 600">{{t.t}}</span>
+<span style="font-size: 14px; color: #5B6577; line-height: 1.45">{{t.s}}</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{isPrequal}}" hint-placeholder-val="{{ false }}">
+<sc-if value="{{showStop}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px; border-radius: 16px; background: #FDECEE; color: #8E1B2A">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#C2273B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 21a9 9 0 100-18 9 9 0 000 18zM15 9l-6 6M9 9l6 6"></path></svg>
+<span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 700">Quote stopped</span><span style="font-size: 14px; line-height: 1.5">{{stopText}} Insurers cannot quote this vehicle online. Save the request and contact the ASIB desk if the customer's situation changes.</span></span>
+</div>
+</sc-if>
+<sc-if value="{{showRefer}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px; border-radius: 16px; background: #FFF4E0; color: #6B4600">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#8A5A00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 3l9 16H3zM12 10v4M12 17h.01"></path></svg>
+<span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 700">This quote will be referred</span><span style="font-size: 14px; line-height: 1.5">{{referText}} You can continue. Quotes will show a Refer badge and the insurer's underwriter decides before binding.</span></span>
+</div>
+</sc-if>
+<ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column">
+<sc-for list="{{questions}}" as="q" hint-placeholder-count="5">
+<li style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 16px 0; border-top: {{q.line}}">
+<span style="flex: 1 1 320px; display: flex; gap: 14px; align-items: flex-start"><span style="flex: none; width: 28px; height: 28px; border-radius: 50%; background: #EEF4FB; color: #0055A5; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{q.n}}</span><span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 500">{{q.t}}</span><span style="font-size: 13px; color: {{q.noteC}}">{{q.note}}</span></span></span>
+<div role="group" aria-label="{{q.t}}" style="display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: #EEF1F5">
+<button type="button" aria-pressed="{{q.yes}}" onClick="{{q.pickYes}}" style="height: 38px; min-width: 72px; padding: 0 16px; border: none; border-radius: 999px; background: {{q.yBg}}; color: {{q.yFg}}; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Yes</button>
+<button type="button" aria-pressed="{{q.no}}" onClick="{{q.pickNo}}" style="height: 38px; min-width: 72px; padding: 0 16px; border: none; border-radius: 999px; background: {{q.nBg}}; color: {{q.nFg}}; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer">No</button>
+</div>
+</li>
+</sc-for>
+</ol>
+</sc-if>
+
+<sc-if value="{{isFields}}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<sc-if value="{{g.hasTitle}}" hint-placeholder-val="{{ false }}"><h3 style="margin: 0; font-size: 16px; font-weight: 600">{{g.title}}</h3></sc-if>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 18px 20px">
+<sc-for list="{{g.fields}}" as="f" hint-placeholder-count="4">
+<div style="grid-column: {{f.col}}; display: flex; flex-direction: column; gap: 8px; min-width: 0">
+<sc-if value="{{f.isSeg}}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 14px; font-weight: 600">{{f.label}}</span>
+<div role="group" aria-label="{{f.label}}" style="align-self: flex-start; display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 999px; background: #EEF1F5">
+<sc-for list="{{f.opts}}" as="o" hint-placeholder-count="2"><button type="button" aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="height: 38px; padding: 0 16px; border: none; border-radius: 999px; background: {{o.bg}}; color: {{o.fg}}; font: inherit; font-size: 14px; font-weight: {{o.w}}; cursor: pointer; white-space: nowrap">{{o.l}}</button></sc-for>
+</div>
+</sc-if>
+<sc-if value="{{f.isSelect}}" hint-placeholder-val="{{ false }}">
+<label for="{{f.id}}" style="font-size: 14px; font-weight: 600">{{f.label}}</label>
+<select id="{{f.id}}" value="{{f.v}}" style="height: 46px; box-sizing: border-box; padding: 0 12px; border: 1px solid #8792A6; border-radius: 12px; font: inherit; font-size: 15px; color: #14213D; background: #FFFFFF">
+<sc-for list="{{f.opts}}" as="o" hint-placeholder-count="2"><option value="{{o}}">{{o}}</option></sc-for>
+</select>
+</sc-if>
+<sc-if value="{{f.isArea}}" hint-placeholder-val="{{ false }}">
+<label for="{{f.id}}" style="font-size: 14px; font-weight: 600">{{f.label}}</label>
+<textarea id="{{f.id}}" rows="2" value="{{f.v}}" placeholder="{{f.ph}}" style="box-sizing: border-box; padding: 12px 14px; border: 1px solid #8792A6; border-radius: 12px; font: inherit; font-size: 15px; line-height: 1.5; color: #14213D; resize: vertical"></textarea>
+</sc-if>
+<sc-if value="{{f.isInput}}" hint-placeholder-val="{{ true }}">
+<label for="{{f.id}}" style="font-size: 14px; font-weight: 600">{{f.label}}</label>
+<div style="display: flex; align-items: stretch; height: 46px; box-sizing: border-box; border: 1px solid #8792A6; border-radius: 12px; background: #FFFFFF; overflow: hidden">
+<sc-if value="{{f.hasPre}}" hint-placeholder-val="{{ false }}"><span style="display: flex; align-items: center; padding: 0 12px; background: #F5F7FA; border-right: 1px solid #D5DAE3; font-size: 14px; color: #5B6577">{{f.pre}}</span></sc-if>
+<input id="{{f.id}}" type="{{f.type}}" value="{{f.v}}" placeholder="{{f.ph}}" style="flex: 1; min-width: 0; border: none; outline: none; padding: 0 14px; font: inherit; font-size: 15px; color: #14213D; background: transparent">
+</div>
+</sc-if>
+<sc-if value="{{f.hasHint}}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; color: #5B6577">{{f.hint}}</span></sc-if>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-for>
+</sc-if>
+
+<sc-if value="{{isPlans}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px">
+<div role="group" aria-label="Plan" style="display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 999px; background: #EEF1F5">
+<sc-for list="{{planTabs}}" as="o" hint-placeholder-count="3"><button type="button" aria-pressed="{{o.on}}" onClick="{{o.pick}}" style="height: 38px; padding: 0 16px; border: none; border-radius: 999px; background: {{o.bg}}; color: {{o.fg}}; font: inherit; font-size: 14px; font-weight: {{o.w}}; cursor: pointer; white-space: nowrap">{{o.l}}</button></sc-for>
+</div>
+<span style="font-size: 13px; color: #5B6577">Lowest premium first · prices valid today, 8 Dec 2026</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 14px">
+<sc-for list="{{quotes}}" as="c" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 18px; border: {{c.border}}; background: {{c.bg}}">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600">{{c.ins}}</span><span style="font-size: 13px; color: #5B6577">{{c.plan}}</span></span>
+<sc-if value="{{c.refer}}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: #FFF4E0; color: #8A5A00; font-size: 13px; font-weight: 600"><span style="width: 6px; height: 6px; border-radius: 50%; background: #8A5A00"></span>Refer</span></sc-if>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 13px; color: #5B6577">Annual premium incl. taxes</span>
+<span style="font-size: 26px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums">{{c.prem}}</span>
+</div>
+<dl style="margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px">
+<div style="display: flex; justify-content: space-between; gap: 10px"><dt style="color: #5B6577">Sum insured</dt><dd style="margin: 0; font-weight: 600; text-align: right">{{c.si}}</dd></div>
+<div style="display: flex; justify-content: space-between; gap: 10px"><dt style="color: #5B6577">Excess</dt><dd style="margin: 0; font-weight: 600; text-align: right">{{c.ex}}</dd></div>
+</dl>
+<div style="display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid #E4E7EC">
+<span style="font-size: 13px; font-weight: 600">Key exclusions</span>
+<sc-for list="{{c.excl}}" as="e" hint-placeholder-count="2"><span style="font-size: 13px; color: #5B6577; line-height: 1.4">· {{e}}</span></sc-for>
+<sc-if value="{{c.refer}}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; color: #8A5A00; line-height: 1.4">{{c.referWhy}}</span></sc-if>
+</div>
+<button type="button" onClick="{{c.pick}}" aria-pressed="{{c.on}}" style="margin-top: auto; height: 44px; border-radius: 999px; border: {{c.btnBorder}}; background: {{c.btnBg}}; color: {{c.btnFg}}; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer">{{c.btn}}</button>
+</div>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{isAddons}}" hint-placeholder-val="{{ false }}">
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{addons}}" as="a" hint-placeholder-count="6">
+<li style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 16px; border-radius: 16px; border: {{a.border}}; background: {{a.bg}}">
+<span style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">{{a.t}}</span><span style="font-size: 13px; color: #5B6577">{{a.s}}</span></span>
+<span style="flex: none; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap">{{a.price}}</span>
+<button type="button" role="switch" aria-checked="{{a.on}}" aria-label="{{a.t}}" onClick="{{a.toggle}}" style="flex: none; position: relative; width: 48px; height: 28px; border-radius: 999px; border: none; background: {{a.trk}}; cursor: pointer"><span style="position: absolute; top: 3px; left: {{a.knob}}; width: 22px; height: 22px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(20, 33, 61, 0.3)"></span></button>
+</li>
+</sc-for>
+</ul>
+</sc-if>
+
+<sc-if value="{{isPreview}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<sc-for list="{{previewActions}}" as="p" hint-placeholder-count="4"><button type="button" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid #8792A6; background: #FFFFFF; color: #0055A5; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{p.icon}}"></path></svg>{{p.l}}</button></sc-for>
+</div>
+<sc-for list="{{previewSections}}" as="g" hint-placeholder-count="5">
+<div style="display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 1px solid #E4E7EC">
+<div style="display: flex; justify-content: space-between; align-items: center"><h3 style="margin: 0; font-size: 16px; font-weight: 600">{{g.title}}</h3><button type="button" onClick="{{g.edit}}" style="height: 36px; padding: 0 12px; border: none; background: none; color: #0055A5; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Edit</button></div>
+<dl style="margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 12px 24px">
+<sc-for list="{{g.rows}}" as="r" hint-placeholder-count="4"><div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><dt style="font-size: 13px; color: #5B6577">{{r.k}}</dt><dd style="margin: 0; font-size: 15px; font-weight: 500; overflow-wrap: anywhere">{{r.v}}</dd></div></sc-for>
+</dl>
+</div>
+</sc-for>
+</sc-if>
+
+<sc-if value="{{isAgree}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 16px; background: #F5F7FA; border: 1px solid #E4E7EC">
+<span style="font-size: 16px; font-weight: 600">Does the customer agree to the quotation and proposal?</span>
+<span style="font-size: 14px; color: #5B6577; line-height: 1.5">Insurer B · Comprehensive · LKR {{totalTxt}} a year incl. taxes and add-ons. Read the key exclusions to the customer before they answer.</span>
+<div role="group" aria-label="Customer agreement" style="align-self: flex-start; display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: #FFFFFF; border: 1px solid #D5DAE3">
+<button type="button" aria-pressed="{{agreeYes}}" onClick="{{pickAgreeYes}}" style="height: 40px; min-width: 120px; padding: 0 18px; border: none; border-radius: 999px; background: {{aYBg}}; color: {{aYFg}}; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer">Yes, agrees</button>
+<button type="button" aria-pressed="{{agreeNo}}" onClick="{{pickAgreeNo}}" style="height: 40px; min-width: 120px; padding: 0 18px; border: none; border-radius: 999px; background: {{aNBg}}; color: {{aNFg}}; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer">No</button>
+</div>
+</div>
+<sc-if value="{{agreeNo}}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px; border-radius: 16px; background: #FFF4E0; color: #6B4600">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#8A5A00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 3l9 16H3zM12 10v4M12 17h.01"></path></svg>
+<span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 700">This goes to Insurer B's underwriter</span><span style="font-size: 14px; line-height: 1.5">The underwriter reviews the customer's concern and may change the terms. You will see their answer in My requests.</span></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="why" style="font-size: 14px; font-weight: 600">What does the customer disagree with?</label>
+<textarea id="why" rows="3" style="box-sizing: border-box; padding: 12px 14px; border: 1px solid #8792A6; border-radius: 12px; font: inherit; font-size: 15px; line-height: 1.5; color: #14213D; resize: vertical">Customer wants the excess reduced to LKR 15,000 and asks if flood cover can be included at no extra cost.</textarea>
+</div>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{isConsent}}" hint-placeholder-val="{{ false }}">
+<sc-if value="{{isResent}}" hint-placeholder-val="{{ false }}">
+<div role="alert" style="display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px; border-radius: 16px; background: #FFF4E0; color: #6B4600">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#8A5A00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 3l9 16H3zM12 10v4M12 17h.01"></path></svg>
+<span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 700">3 incorrect attempts</span><span style="font-size: 14px; line-height: 1.5">The old code no longer works. A new OTP has been sent to the customer's mobile ending in 2209.</span></span>
+</div>
+</sc-if>
+<div style="display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 16px; background: #EEF4FB; color: #003870">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0055A5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M7 2h10v20H7zM11 18h2"></path></svg>
+<span style="font-size: 15px; line-height: 1.5">OTP sent to <strong>+94 76 ••• 2209</strong> at 10:41. Ask the customer to read it to you. It expires in 5 minutes.</span>
+</div>
+<fieldset style="border: none; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<legend style="padding: 0; margin-bottom: 10px; font-size: 14px; font-weight: 600">6-digit code from the customer</legend>
+<div style="display: flex; gap: 8px; max-width: 420px">
+<sc-for list="{{digits}}" as="d" hint-placeholder-count="6">
+<input type="text" inputMode="numeric" maxLength="1" aria-label="{{d.label}}" value="{{d.v}}" onChange="{{d.onC}}" style="flex: 1; min-width: 0; max-width: 58px; height: 58px; box-sizing: border-box; text-align: center; border: {{d.border}}; border-radius: 14px; font: inherit; font-size: 22px; font-weight: 600; color: #14213D; background: #FFFFFF">
+</sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 14px"><span style="font-weight: 600">Attempts remaining: 3 of 3</span><span style="color: #5B6577">Resend available in 0:48</span></div>
+</fieldset>
+</sc-if>
+
+<sc-if value="{{isDone}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 18px; padding: 24px; border-radius: 18px; background: #F5F7FA; border: 1px solid #E4E7EC">
+<span style="width: 52px; height: 52px; border-radius: 16px; background: #E8F5EE; display: flex; align-items: center; justify-content: center"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1F7A55" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span>
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #5B6577">Request number</span><span style="font-size: 30px; font-weight: 600; color: #0055A5; letter-spacing: -0.01em">IBG-2026-01481</span></div>
+<dl style="margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 14px 24px">
+<div style="display: flex; flex-direction: column; gap: 4px"><dt style="font-size: 13px; color: #5B6577">Next status</dt><dd style="margin: 0"><span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: #D6E5F5; color: #003870; font-size: 13px; font-weight: 600"><span style="width: 6px; height: 6px; border-radius: 50%; background: #003870"></span>Binding</span></dd></div>
+<div style="display: flex; flex-direction: column; gap: 4px"><dt style="font-size: 13px; color: #5B6577">What happens now</dt><dd style="margin: 0; font-size: 15px; line-height: 1.5">Insurer B approves and binds cover, then uploads the policy, card and QR.</dd></div>
+</dl>
+<div style="display: flex; flex-wrap: wrap; gap: 12px"><a href="Main.dc.html" style="display: flex; align-items: center; height: 44px; padding: 0 20px; border-radius: 999px; border: 1px solid #8792A6; color: #0055A5; font-size: 15px; font-weight: 600; text-decoration: none">View my requests</a></div>
+</div>
+</sc-if>
+</div>
+
+<sc-if value="{{hasFooter}}" hint-placeholder-val="{{ true }}">
+<div style="padding: 16px {{footPad}}; border-top: 1px solid #E4E7EC; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px">
+<button type="button" onClick="{{back}}" style="display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 18px 0 12px; border-radius: 999px; border: 1px solid #D5DAE3; background: #FFFFFF; color: #14213D; font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; visibility: {{backVis}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>Back</button>
+<span style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<sc-if value="{{hasSkip}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{skip}}" style="height: 46px; padding: 0 12px; border: none; background: none; color: #0055A5; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer">Skip add-ons</button></sc-if>
+<button type="button" onClick="{{next}}" disabled="{{nextDisabled}}" style="display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 18px 0 22px; border-radius: 999px; border: none; background: {{nextBg}}; color: {{nextFg}}; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer">{{nextText}}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></button>
+</span>
+</div>
+</sc-if>
+</section>
+
+<sc-if value="{{showSummary}}" hint-placeholder-val="{{ false }}">
+<aside aria-label="Premium summary" style="flex: 1 1 300px; position: {{sumPos}}; top: 20px; align-self: flex-start; background: #14213D; color: #FFFFFF; border-radius: 20px; padding: 22px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px">
+<span style="font-size: 14px; color: #D6E5F5">Premium summary</span>
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600">{{sum.ins}} · {{sum.plan}}</span><span style="font-size: 13px; color: #A9C8EA">Honda Vezel 2021 · sum insured LKR 11,500,000</span></div>
+<dl style="margin: 0; display: flex; flex-direction: column; font-size: 14px">
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(255,255,255,0.14)"><dt style="color: #D6E5F5">Plan premium incl. taxes</dt><dd style="margin: 0; font-weight: 600; font-variant-numeric: tabular-nums">{{sum.base}}</dd></div>
+<sc-for list="{{sum.lines}}" as="l" hint-placeholder-count="2"><div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(255,255,255,0.14)"><dt style="color: #D6E5F5">{{l.t}}</dt><dd style="margin: 0; font-weight: 600; font-variant-numeric: tabular-nums">{{l.v}}</dd></div></sc-for>
+</dl>
+<div style="display: flex; flex-direction: column; gap: 4px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.24)"><span style="font-size: 13px; color: #D6E5F5">Total a year</span><span style="font-size: 28px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums">LKR {{totalTxt}}</span><span style="font-size: 13px; color: #A9C8EA">Valid today, 8 Dec 2026</span></div>
+</aside>
+</sc-if>
+</div>
+</div>
+</div></script>
+<script>
+/* Tiny template runtime: {{holes}}, sc-if, sc-for, on* events, setState */
+const RN=/<(\/?)(table|thead|tbody|tr|th|td|caption|select|option)(?=[\s>])/g;
+const HOLE=/\{\{\s*([\w.$]+)\s*\}\}/g, ONE=/^\{\{\s*([\w.$]+)\s*\}\}$/;
+const BOOL={disabled:1,readonly:1,checked:1};
+const TPL={};
+function tpl(name){if(!TPL[name]){const t=document.createElement('template');t.innerHTML=document.getElementById('tpl-'+name).textContent.replace(RN,'<$1x-$2');TPL[name]=t.content;}return TPL[name];}
+function get(s,p){return p.split('.').reduce((o,k)=>o==null?undefined:o[k],s);}
+function interp(str,s){return str.replace(HOLE,(_,p)=>{const v=get(s,p);return v==null?'':String(v);});}
+function truthy(v){return !!v&&v!=='false';}
+function kids(src,s,out){for(const c of src.childNodes)node(c,s,out);}
+function node(n,s,out){
+ if(n.nodeType===3){out.appendChild(document.createTextNode(interp(n.data,s)));return;}
+ if(n.nodeType!==1)return;
+ const tag=n.localName;
+ if(tag==='sc-if'){const m=ONE.exec(n.getAttribute('value')||'');if(m&&truthy(get(s,m[1])))kids(n,s,out);return;}
+ if(tag==='sc-for'){const m=ONE.exec(n.getAttribute('list')||'');const as=n.getAttribute('as');((m&&get(s,m[1]))||[]).forEach(it=>kids(n,Object.assign({},s,{[as]:it}),out));return;}
+ const real=tag.startsWith('x-')?tag.slice(2):tag;
+ const el=n.namespaceURI==='http://www.w3.org/1999/xhtml'?document.createElement(real):document.createElementNS(n.namespaceURI,real);
+ let val=null;
+ for(const a of n.attributes){
+  const nm=a.name;if(nm.startsWith('hint-'))continue;
+  const m=ONE.exec(a.value);
+  if(nm.startsWith('on')&&m){const fn=get(s,m[1]);let ev=nm.slice(2).toLowerCase();if(ev==='change'&&(real==='input'||real==='textarea'))ev='input';if(typeof fn==='function')el.addEventListener(ev,fn);continue;}
+  const raw=m?get(s,m[1]):null;
+  if(BOOL[nm.toLowerCase()]){if(m?truthy(raw):true)el.setAttribute(nm,'');continue;}
+  const v=interp(a.value,s);
+  if(nm==='value'&&(real==='input'||real==='textarea'||real==='select')){val=v;continue;}
+  el.setAttribute(nm,v);
+ }
+ kids(n,s,el);
+ if(val!==null){if(real==='textarea'&&!el.textContent)el.value=val;else if(real!=='textarea')el.value=val;}
+ out.appendChild(el);
+}
+class DCLogic{
+ constructor(props,host,name){this.props=props;this.state={};this._host=host;this._name=name;}
+ setState(p){this.state=Object.assign({},this.state,p);this._render();}
+ _render(){
+  const a=document.activeElement;const key=a&&this._host.contains(a)?(a.id||a.getAttribute('aria-label')):null;
+  const frag=document.createDocumentFragment();kids(tpl(this._name),this.renderVals(),frag);
+  this._host.replaceChildren(frag);
+  if(key){const b=[...this._host.querySelectorAll('[id],[aria-label]')].find(e=>(e.id||e.getAttribute('aria-label'))===key);if(b){b.focus();if(b.select&&b.value!==undefined&&b.type==='text')try{b.setSelectionRange(b.value.length,b.value.length)}catch(e){}}}
+ }
+}
+const COMP={};
+COMP.Main=(()=>{ class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const set = (p) => this.setState(p);
+    const screen = st.screen || this.props.screen || 'p-home';
+    const cp = this.props.compact;
+    const compact = cp === true || cp === 'true';
+    const go = (to) => (e) => { if (e && e.preventDefault) e.preventDefault(); if (to) set({ screen: to }); };
+    const segs = st.segs || {};
+    const chipsOn = st.chipsOn || {};
+    const tg = st.tg || {};
+    const tiles = st.tiles || {};
+
+    const I = {
+      home: 'M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6',
+      plus: 'M12 5v14M5 12h14',
+      list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+      shield: 'M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z',
+      chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+      inbox: 'M4 4h16v16H4zM4 14h4l2 3h4l2-3h4',
+      check: 'M5 12l5 5 9-10',
+      upload: 'M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3',
+      alert: 'M12 3l9 16H3zM12 10v4M12 17h.01',
+      info: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v5M12 8h.01',
+      brief: 'M3 7h18v13H3zM8 7V4h8v3M3 12h18',
+      users: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-3.3 3.1-6 7-6s7 2.7 7 6M16 3.5a4 4 0 010 7M22 21c0-2.6-1.6-4.8-4-5.6',
+      user: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 20c0-3.3 3.6-6 8-6s8 2.7 8 6',
+      card: 'M3 6h18v12H3zM3 10h18M7 15h4',
+      file: 'M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5',
+      building: 'M4 21V9l8-5 8 5v12M9 21v-6h6v6',
+      sliders: 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4',
+      layers: 'M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5',
+      clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2',
+      renew: 'M20 11a8 8 0 00-14.9-3M4 4v4h4M4 13a8 8 0 0014.9 3M20 20v-4h-4',
+      stack: 'M4 6h16M4 12h16M4 18h10',
+      fire: 'M12 21c-4 0-7-2.7-7-6.5 0-3.9 4-6 4-10 2.5 1.5 4 3.5 4 6 1-1 1.5-2.3 1.5-3.5C17 9 19 11.5 19 14.5 19 18.3 16 21 12 21z',
+      ship: 'M3 17l2 4h14l2-4-9-3-9 3zM12 3v11M8 7h8',
+      scale: 'M12 3v18M5 7h14M5 7l-3 7a3.5 3.5 0 006 0L5 7zM19 7l-3 7a3.5 3.5 0 006 0l-3-7z',
+      gear: 'M12 15a3 3 0 100-6 3 3 0 000 6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4',
+      heart: 'M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z',
+      money: 'M3 7h18v10H3zM12 15a3 3 0 100-6 3 3 0 000 6z'
+    };
+
+    const CH = {
+      'Quoting': ['#EEF4FB', '#0055A5'], 'Referred': ['#FFF4E0', '#8A5A00'], 'Awaiting consent': ['#E6F4F5', '#0B5F66'],
+      'Binding': ['#D6E5F5', '#003870'], 'Policy issued': ['#E8F5EE', '#1F7A55'], 'Declined': ['#FDECEE', '#C2273B'],
+      'Expired': ['#EEF1F5', '#5B6577'], 'Payment pending': ['#FFF4E0', '#8A5A00'], 'Paid': ['#E8F5EE', '#1F7A55'], 'Overdue': ['#FDECEE', '#C2273B'],
+      'Open': ['#EEF4FB', '#0055A5'], 'Assigned': ['#E6F4F5', '#0B5F66'], 'Resolved': ['#E8F5EE', '#1F7A55'], 'Unassigned': ['#EEF1F5', '#5B6577'],
+      'In review': ['#D6E5F5', '#003870'], 'Received': ['#E8F5EE', '#1F7A55'], 'Pending': ['#FFF4E0', '#8A5A00'],
+      'Settled': ['#E8F5EE', '#1F7A55'], 'Docs pending': ['#FFF4E0', '#8A5A00'], 'With insurer': ['#D6E5F5', '#003870'],
+      'Active': ['#E8F5EE', '#1F7A55'], 'Inactive': ['#EEF1F5', '#5B6577'], 'Draft': ['#EEF1F5', '#5B6577'], 'Testing': ['#FFF4E0', '#8A5A00'],
+      'Approved': ['#E6F4F5', '#0B5F66'], 'Live': ['#E8F5EE', '#1F7A55'], 'Retired': ['#EEF1F5', '#5B6577'], 'Failed': ['#FDECEE', '#C2273B'], 'Passed': ['#E8F5EE', '#1F7A55'],
+      'Possible duplicate': ['#FFF4E0', '#8A5A00'], 'Missing email': ['#FFF4E0', '#8A5A00'], 'Incomplete': ['#FFF4E0', '#8A5A00'], 'Data OK': ['#E8F5EE', '#1F7A55'],
+      'API': ['#EEF4FB', '#0055A5'], 'Macro': ['#E6F4F5', '#0B5F66'], 'Portal': ['#D6E5F5', '#003870'], 'Desk': ['#EEF1F5', '#14213D'],
+      'Stop quote': ['#FDECEE', '#C2273B'], 'Refer': ['#FFF4E0', '#8A5A00'], 'Continue': ['#E8F5EE', '#1F7A55'], 'Due in 6 days': ['#FFF4E0', '#8A5A00']
+    };
+    const chipC = (s) => CH[s] || ['#EEF1F5', '#14213D'];
+
+    const USERS = {
+      partner: { name: 'Nadeesha Fernando', first: 'Nadeesha', ini: 'NF', org: 'BOC Leasing · Colombo 02' },
+      insurer: { name: 'Dilan Jayasuriya', first: 'Dilan', ini: 'DJ', org: 'Insurer B · Motor underwriting' },
+      asib: { name: 'Shehani Wickramasinghe', first: 'Shehani', ini: 'SW', org: 'ASIB · Motor desk' }
+    };
+    const MENUS = {
+      partner: [['home', 'Home', I.home, 'p-home'], ['quote', 'New quote', I.plus, 'Q04-Product.dc.html'], ['req', 'My requests', I.list, 'p-requests', '8'], ['pol', 'Policies & renewals', I.renew, 'p-policies'], ['dash', 'Dashboard', I.chart, 'p-dashboard']],
+      insurer: [['home', 'Home', I.home, 'i-home'], ['ref', 'Referrals', I.inbox, 'i-referral', '7'], ['bind', 'Binding queue', I.check, 'i-binding', '12'], ['up', 'Policy upload', I.upload, 'i-upload', '9'], ['pol', 'My policies', I.shield, 'i-policies']],
+      asib: [['home', 'Overview', I.home, 'a-overview'], ['queue', 'Work queue', I.list, 'a-queue'], ['exc', 'Exceptions', I.alert, 'a-exceptions', '19'], ['desk', 'Desk submissions', I.brief, 'a-desk-new'], ['case', 'Desk cases', I.file, 'a-desk-case', '9'], ['cust', 'Customers & risks', I.users, 'a-customers'], ['pol', 'Policies & renewals', I.renew, 'a-policies'], ['pay', 'Payments', I.card, 'a-payments'], ['clm', 'Claims', I.heart, 'a-claims'], ['rep', 'Reports & MIS', I.chart, 'a-reports'], ['g', 'Admin'], ['usr', 'Users', I.user, 'a-users'], ['org', 'Partners & insurers', I.building, 'a-partners'], ['plan', 'Plans & questions', I.sliders, 'a-plans'], ['price', 'Pricing versions', I.layers, 'a-pricing'], ['aud', 'Audit log', I.clock, 'a-audit']]
+    };
+    const ACTIVE = {
+      's-partner': '', 's-insurer': '', 's-asib': '',
+      'p-home': 'home', 'p-requests': 'req', 'p-policies': 'pol', 'p-dashboard': 'dash', 'd-request-partner': 'req', 'd-policy': 'pol',
+      'i-home': 'home', 'i-referral': 'ref', 'i-binding': 'bind', 'i-binding-approve': 'bind', 'i-upload': 'up', 'i-policies': 'pol', 'd-request-insurer': 'bind',
+      'a-overview': 'home', 'a-queue': 'queue', 'd-request-asib': 'queue', 'a-exceptions': 'exc', 'a-desk-new': 'desk', 'a-desk-case': 'case', 'a-customers': 'cust', 'a-customer': 'cust',
+      'a-policies': 'pol', 'a-payments': 'pay', 'a-claims': 'clm', 'a-claim': 'clm', 'a-reports': 'rep', 'a-users': 'usr', 'a-user-edit': 'usr', 'a-partners': 'org', 'a-plans': 'plan', 'a-pricing': 'price', 'a-audit': 'aud'
+    };
+
+    const kpi = (label, value, note, icon, tone, span) => ({ kind: 'kpi', label: label, value: value, note: note, icon: icon, tone: tone || 'blue', span: span || 3 });
+    const tbl = (title, sub, cols, rows, o) => Object.assign({ kind: 'table', title: title, sub: sub, cols: cols, rows: rows, span: 12 }, o || {});
+    const lst = (title, sub, items, o) => Object.assign({ kind: 'list', title: title, sub: sub, items: items, span: 6 }, o || {});
+    const kv = (title, items, o) => Object.assign({ kind: 'kv', title: title, items: items, span: 4 }, o || {});
+    const tl = (title, items, o) => Object.assign({ kind: 'timeline', title: title, items: items, span: 5 }, o || {});
+    const docs = (title, items, o) => Object.assign({ kind: 'docs', title: title, items: items, span: 7 }, o || {});
+    const form = (title, sub, fields, o) => Object.assign({ kind: 'form', title: title, sub: sub, fields: fields, span: 12 }, o || {});
+    const chk = (title, sub, items, o) => Object.assign({ kind: 'checklist', title: title, sub: sub, items: items, span: 6 }, o || {});
+    const ban = (tone, title, text, o) => Object.assign({ kind: 'banner', tone: tone, title: title, text: text, span: 12 }, o || {});
+    const btns = (items, o) => Object.assign({ kind: 'buttons', items: items, span: 12 }, o || {});
+    const bar = (search, chips, seg, o) => Object.assign({ kind: 'toolbar', search: search, chips: chips || [], seg: seg ? seg[0] : null, segOn: seg ? seg[1] : 0, span: 12 }, o || {});
+    const chart = (title, sub, o) => Object.assign({ kind: 'chart', title: title, sub: sub, span: 12 }, o || {});
+    const R = (no, to) => ({ link: no, to: to });
+    const B = (l, to) => ({ btn: l, to: to });
+    const C = (s) => ({ chip: s });
+    const S = (v, sub, b) => ({ v: v, sub: sub, b: b });
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    const SC = {};
+    const shellBlocks = (who) => [ban('info', 'Workspace shell · ' + who, 'Sidebar menu and header for this role. Screens load in the area below.', { span: 12 }), { kind: 'placeholder', text: 'Cards, tables and forms for the selected menu item render here.', span: 12 }];
+    SC['s-partner'] = { role: 'partner', h: { pre: 'Welcome, ', accent: 'Nadeesha', sub: 'Partner workspace · your organisation and branch only' }, blocks: shellBlocks('Partner') };
+    SC['s-insurer'] = { role: 'insurer', h: { pre: 'Welcome, ', accent: 'Dilan', sub: 'Insurer workspace · requests and policies placed with Insurer B only' }, blocks: shellBlocks('Insurer') };
+    SC['s-asib'] = { role: 'asib', h: { pre: 'Welcome, ', accent: 'Shehani', sub: 'ASIB workspace · every partner, insurer and request' }, blocks: shellBlocks('ASIB') };
+
+    const reqCustomer = kv('Customer', [['Name', 'Kasun Perera'], ['NIC', '199012345678'], ['Mobile', '+94 77 456 7123'], ['Email', 'kasun.perera@example.com'], ['Address', '42/1 Peradeniya Road, Kandy 20000']], { kvMin: '160px' });
+    const reqVehicle = kv('Vehicle', [['Make and model', 'Toyota Aqua'], ['Year', '2019'], ['Registration', 'CAB-4521'], ['Chassis No', 'NHP10-6789012'], ['Engine No', '1NZ-X123456'], ['Value', 'LKR 8,500,000.00'], ['Usage', 'Private']], { kvMin: '140px' });
+    const reqQuote = (title) => kv(title, [['Insurer', 'Insurer B'], ['Plan', 'Comprehensive'], ['Annual premium incl. taxes', 'LKR 252,875.00', 'big'], ['Sum insured', 'LKR 8,500,000.00'], ['Excess', 'LKR 25,000.00'], ['Add-ons', 'SRCC, Terrorism'], ['Status', C('Awaiting consent')]], { kvMin: '140px' });
+    const reqTimeline = tl('Status', [['Quote created', '4 Dec 2026, 10:12 · Nadeesha Fernando', 'done'], ['Plan selected', '4 Dec 2026, 10:20', 'done'], ['Proposal form generated', '4 Dec 2026, 10:24', 'done'], ['Awaiting customer consent', 'OTP sent to +94 77 ••• 7123 at 10:26', 'now'], ['Binding', 'Insurer B approves and binds', 'next'], ['Policy issued', 'Policy PDF, card and QR uploaded', 'next']]);
+    const reqDocs = docs('Documents', [['PDF', 'Quotation_IBG-2026-01482.pdf', '412 KB · 4 Dec 2026', 'View'], ['PDF', 'Proposal_form_IBG-2026-01482.pdf', '286 KB · 4 Dec 2026', 'View'], ['JPG', 'Vehicle_registration_CR.jpg', '1.1 MB · 4 Dec 2026', 'View'], ['PDF', 'NIC_copy_Kasun_Perera.pdf', '640 KB · 4 Dec 2026', 'View']]);
+    const reqHead = (btn, icon) => ({ pre: 'Request IBG-2026-01482', accent: '', sub: 'Motor · Comprehensive · created 4 Dec 2026, 10:12 · BOC Leasing · Colombo 02', btn: btn, btnIcon: icon });
+    SC['d-request-partner'] = { role: 'partner', h: reqHead('Resend consent OTP', I.renew), blocks: [reqCustomer, reqVehicle, reqQuote('Chosen quote'), reqTimeline, reqDocs, btns([['Print quotation'], ['Email quotation'], ['Cancel request', null, 'danger']], { justify: 'flex-start' })] };
+    SC['d-request-insurer'] = { role: 'insurer', h: reqHead('Approve binding', I.check), blocks: [reqCustomer, reqVehicle, reqQuote('Your quote'), reqTimeline, reqDocs, btns([['Request more documents'], ['Decline binding', null, 'danger']], { justify: 'flex-start' })] };
+    SC['d-request-asib'] = { role: 'asib', h: reqHead('Assign to me', I.user), blocks: [reqCustomer, reqVehicle, reqQuote('Chosen quote'), reqTimeline, reqDocs, btns([['Add internal note'], ['Reassign'], ['Escalate to manager']], { justify: 'flex-start' })] };
+
+    SC['d-policy'] = { role: 'partner', h: { pre: 'Policy B/MTR/26/004512', accent: '', sub: 'Kasun Perera · Toyota Aqua CAB-4521 · Insurer B', btn: 'Download policy PDF', btnIcon: I.upload }, blocks: [
+      kpi('Annual premium', 'LKR 252,875', 'Including taxes', I.money, 'blue', 3), kpi('Policy period', '365 days', '10 Dec 2026 – 9 Dec 2027', I.clock, 'teal', 3), kpi('Payment', 'Pending', 'Due 10 Jan 2027', I.card, 'amber', 3), kpi('Renewal date', '10 Dec 2027', 'Reminders from 10 Nov 2027', I.renew, 'blue', 3),
+      kv('Policy', [['Policy No', 'B/MTR/26/004512'], ['Insurer', 'Insurer B'], ['Plan', 'Comprehensive'], ['Period', '10 Dec 2026 – 9 Dec 2027'], ['Sum insured', 'LKR 8,500,000.00'], ['Excess', 'LKR 25,000.00'], ['Add-ons', 'SRCC, Terrorism'], ['Interested party', 'BOC Leasing · Colombo 02'], ['Payment status', C('Payment pending')]], { span: 7, kvMin: '180px' }),
+      docs('Documents', [['PDF', 'Policy_schedule_B-MTR-26-004512.pdf', '1.2 MB · uploaded by Insurer B', 'Download'], ['PDF', 'Insurance_card_CAB-4521.pdf', '220 KB', 'Download'], ['PNG', 'Policy_QR_code.png', '18 KB · scan to verify', 'View'], ['PDF', 'Payment_receipt.pdf', 'Not yet available', 'Request']], { span: 5 })
+    ] };
+
+    const partnerReqRows = [
+      [R('IBG-2026-01482', 'd-request-partner'), S('Kasun Perera', 'NIC 199012345678'), 'Toyota Aqua 2019', 'Motor', 'Insurer B', '252,875.00', C('Awaiting consent'), 'Today, 10:26'],
+      [R('IBG-2026-01481', 'd-request-partner'), S('Tharindu Silva', 'NIC 921543876V'), 'Honda Vezel 2021', 'Motor', '—', '—', C('Quoting'), 'Today, 09:58'],
+      [R('IBG-2026-01479', 'd-request-partner'), S('Malini Rajapaksa', 'NIC 200354812690'), 'Suzuki Wagon R 2018', 'Motor', 'Insurer B', '128,940.00', C('Referred'), 'Today, 09:40'],
+      [R('IBG-2026-01476', 'd-request-partner'), S('Ishara Gunawardena', 'NIC 887654321V'), 'Nissan Leaf 2017', 'Motor', 'Insurer A', '164,210.00', C('Binding'), 'Yesterday, 16:05'],
+      [R('IBG-2026-01471', 'd-request-partner'), S('Fathima Rizwan', 'NIC 199578001234'), 'Toyota Premio 2020', 'Motor', 'Insurer C', '298,400.00', C('Policy issued'), '3 Dec 2026'],
+      [R('IBG-2026-01468', 'd-request-partner'), S('Kandy Agro Traders (Pvt) Ltd', 'PV 00123456'), 'Isuzu D-Max 2022', 'Motor', 'Insurer A', '412,560.00', C('Declined'), '2 Dec 2026'],
+      [R('IBG-2026-01463', 'd-request-partner'), S('Nimal Senanayake', 'NIC 196812345670'), '—', 'Personal Accident', 'Insurer C', '18,500.00', C('Policy issued'), '1 Dec 2026'],
+      [R('IBG-2026-01458', 'd-request-partner'), S('Ruwan Dissanayake', 'NIC 851234567V'), 'Mitsubishi Montero 2015', 'Motor', '—', '—', C('Expired'), '28 Nov 2026']
+    ];
+    const reqCols = ['Request No', 'Customer', 'Vehicle', 'Product', 'Insurer', ['Premium (LKR)', 'r'], 'Status', 'Updated'];
+
+    SC['p-home'] = { role: 'partner', h: { pre: 'Welcome, ', accent: 'Nadeesha', sub: 'Here is what is moving at BOC Leasing · Colombo 02 today', btn: 'New quote', btnIcon: I.plus, btnHref: 'Q04-Product.dc.html' }, blocks: [
+      kpi('Quotes today', '14', '+3 compared with yesterday', I.file, 'blue'), kpi('Awaiting consent', '5', '2 sent more than 24 hours ago', I.clock, 'teal'), kpi('Referred', '3', 'With insurer underwriters', I.inbox, 'amber'), kpi('Issued this week', '22', 'LKR 4.86M in premium', I.shield, 'green'),
+      lst('Recent requests', '', [
+        ['KP', 'Kasun Perera', 'IBG-2026-01482 · Toyota Aqua 2019', 'LKR 252,875', 'Awaiting consent', 'd-request-partner'], ['TS', 'Tharindu Silva', 'IBG-2026-01481 · Honda Vezel 2021', 'Quoting', 'Quoting', 'd-request-partner'],
+        ['MR', 'Malini Rajapaksa', 'IBG-2026-01479 · Suzuki Wagon R 2018', 'LKR 128,940', 'Referred', 'd-request-partner'], ['IG', 'Ishara Gunawardena', 'IBG-2026-01476 · Nissan Leaf 2017', 'LKR 164,210', 'Binding', 'd-request-partner'],
+        ['FR', 'Fathima Rizwan', 'IBG-2026-01471 · Toyota Premio 2020', 'LKR 298,400', 'Policy issued', 'd-request-partner']
+      ], { span: 7, seg: ['All', 'Today', 'This week'], segOn: 0, link: 'See all', linkTo: 'p-requests' }),
+      lst('Renewals due soon', 'Policies from this branch expiring in 30 days', [
+        ['SP', 'Sanduni Peiris', 'Toyota Axio · Insurer B', '24 Dec', 'Due in 16 days', null, 'Paid'], ['CH', 'Chaminda Herath', 'Honda Fit · Insurer A', '29 Dec', 'Due in 21 days'], ['AW', 'Asanka Weerasinghe', 'Toyota Hilux · Insurer C', '2 Jan', 'Due in 25 days'], ['DA', 'Dilini Abeysekara', 'Suzuki Swift · Insurer B', '5 Jan', 'Due in 28 days']
+      ].map((r) => [r[0], r[1], r[2], r[3], null, null, r[4]]), { span: 5, link: 'Open renewals', linkTo: 'p-policies' })
+    ] };
+
+    SC['p-requests'] = { role: 'partner', h: { pre: 'My requests', accent: '', sub: 'All quote requests from BOC Leasing · Colombo 02', btn: 'New quote', btnIcon: I.plus, btnHref: 'Q04-Product.dc.html' }, blocks: [
+      bar('Search by request no, customer, NIC or vehicle', [['All', 1], ['Quoting'], ['Awaiting consent'], ['Referred'], ['Binding'], ['Policy issued'], ['Declined']], [['7 days', '30 days', '90 days'], 1]),
+      tbl('Requests', '', reqCols, partnerReqRows, { hasHead: false, foot: 'Showing 1–8 of 186 requests', minW: '980px' })
+    ] };
+
+    const renewRows = [
+      [S('B/MTR/25/003118', '', true), S('Sanduni Peiris', 'NIC 199265401234'), 'Toyota Axio · CAQ-7731', 'Insurer B', '24 Dec 2026', '186,300.00', C('Paid'), B('Start renewal', 'p-policies')],
+      [S('A/MV/25/118204', '', true), S('Chaminda Herath', 'NIC 790123456V'), 'Honda Fit · CBA-2290', 'Insurer A', '29 Dec 2026', '142,880.00', C('Paid'), B('Start renewal')],
+      [S('C/MOT/25/55190', '', true), S('Asanka Weerasinghe', 'NIC 830456789V'), 'Toyota Hilux · LJ-4421', 'Insurer C', '2 Jan 2027', '331,050.00', C('Payment pending'), B('Start renewal')],
+      [S('B/MTR/25/003402', '', true), S('Dilini Abeysekara', 'NIC 199501234567'), 'Suzuki Swift · CBK-1180', 'Insurer B', '5 Jan 2027', '118,760.00', C('Paid'), B('Start renewal')],
+      [S('A/MV/25/118977', '', true), S('Mohamed Imran', 'NIC 198812300456'), 'Nissan X-Trail · CAX-5502', 'Insurer A', '6 Jan 2027', '264,300.00', C('Overdue'), B('Start renewal')]
+    ];
+    const polCols = ['Policy No', 'Customer', 'Vehicle', 'Insurer', 'Expires', ['Premium (LKR)', 'r'], 'Payment', ''];
+    SC['p-policies'] = { role: 'partner', h: { pre: 'Policies & renewals', accent: '', sub: 'Issued policies for BOC Leasing · Colombo 02' }, blocks: [
+      kpi('Expiring in 7 days', '6', '2 renewals already quoted', I.clock, 'amber', 4), kpi('Expiring in 30 days', '19', 'LKR 3.94M premium at stake', I.renew, 'blue', 4), kpi('Expiring in 60 days', '34', 'Plan renewals early', I.shield, 'teal', 4),
+      tbl('Policies due for renewal', 'Renewal quotes reuse the customer and vehicle on file', polCols, renewRows, { seg: ['Expiring in 7 days', '30 days', '60 days'], segOn: 1, minW: '960px', foot: 'Showing 5 of 19 policies' })
+    ] };
+
+    const dashChart = chart('Requests and policies issued', 'Colombo 02 branch, 2026', { seg: ['3M', '6M', '1Y'], segOn: 2, series: [[120, 132, 128, 141, 150, 146, 158, 171, 165, 180, 176, 186], [70, 78, 75, 84, 90, 88, 97, 104, 99, 111, 108, 116]], names: ['Requests', 'Policies issued'], max: 200, yl: ['200', '150', '100', '50', '0'], xl: months, tip: 9, tipLabel: 'October 2026', tipValue: '180 requests · 111 issued' });
+    SC['p-dashboard'] = { role: 'partner', h: { pre: 'Branch dashboard', accent: '', sub: 'BOC Leasing · Colombo 02 · January to December 2026' }, blocks: [
+      kpi('Requests', '1,853', '+12% on 2025', I.file, 'blue'), kpi('Conversion', '62%', 'Requests that became policies', I.check, 'green'), kpi('Renewals retained', '81%', '+4 points on 2025', I.renew, 'teal'), kpi('Average turnaround', '1.4 days', 'Request to policy issued', I.clock, 'amber'),
+      dashChart,
+      lst('Policies by insurer', 'Share of policies issued this year', [['A', 'Insurer A', '42% of policies', '481', null, null, null, '42%'], ['B', 'Insurer B', '35% of policies', '401', null, null, null, '35%'], ['C', 'Insurer C', '23% of policies', '264', null, null, null, '23%']], { span: 6 }),
+      lst('Renewals pipeline', 'Policies coming up for renewal', [['7', 'Due in 7 days', '2 quoted, 4 not started', '6', null, null, null, '18%'], ['30', 'Due in 30 days', '9 quoted, 10 not started', '19', null, null, null, '56%'], ['60', 'Due in 60 days', 'None quoted yet', '34', null, null, null, '100%']], { span: 6 })
+    ] };
+
+    SC['i-home'] = { role: 'insurer', h: { pre: 'Welcome, ', accent: 'Dilan', sub: 'Insurer B · requests and policies placed with you' }, blocks: [
+      kpi('Referrals to review', '7', '3 due within 4 hours', I.inbox, 'amber', 4), kpi('Bindings to approve', '12', 'Customer consent received', I.check, 'teal', 4), kpi('Policies to upload', '9', 'Bound, waiting for documents', I.upload, 'blue', 4),
+      lst('Needs your attention', 'Oldest first', [
+        ['MR', 'Referral · Malini Rajapaksa', 'IBG-2026-01479 · Suzuki Wagon R 2018 · driver under 25', 'Due 13:40', 'Referred', 'i-referral'],
+        ['KP', 'Binding · Kasun Perera', 'IBG-2026-01482 · Toyota Aqua 2019 · consent pending', 'LKR 252,875', 'Awaiting consent', 'd-request-insurer'],
+        ['NJ', 'Binding · Nuwan Jayawardena', 'IBG-2026-01474 · Honda Grace 2019', 'LKR 176,420', 'Binding', 'i-binding-approve'],
+        ['IG', 'Upload policy · Ishara Gunawardena', 'IBG-2026-01466 · Toyota Vitz 2018', 'LKR 121,300', 'Binding', 'i-upload'],
+        ['RK', 'Referral · Roshan Kumara', 'IBG-2026-01461 · Toyota Hiace 2012 · vehicle over 15 years', 'Due 16:05', 'Referred', 'i-referral']
+      ], { span: 8, seg: ['All', 'Referrals', 'Bindings', 'Uploads'], segOn: 0 }),
+      lst('Recently issued', 'By your team this week', [['FR', 'B/MTR/26/004498', 'Fathima Rizwan · Toyota Premio', 'LKR 298,400'], ['SP', 'B/MTR/26/004487', 'Sanduni Peiris · Toyota Axio', 'LKR 186,300'], ['DA', 'B/MTR/26/004471', 'Dilini Abeysekara · Suzuki Swift', 'LKR 118,760']], { span: 4, link: 'All policies', linkTo: 'i-policies' })
+    ] };
+
+    SC['i-referral'] = { role: 'insurer', h: { pre: 'Referral IBG-2026-01479', accent: '', sub: 'Referred 4 Dec 2026, 09:40 · respond by 13:40 today · BOC Leasing · Colombo 02' }, blocks: [
+      ban('warn', 'Why this was referred', 'Pre-qualification rule failed: "All drivers are 25 or older". The customer answered No; main driver is 23.', { span: 12 }),
+      kv('Case summary', [['Customer', 'Malini Rajapaksa'], ['NIC', '200354812690'], ['Vehicle', 'Suzuki Wagon R 2018'], ['Value', 'LKR 4,200,000.00'], ['Usage', 'Private'], ['Main driver age', '23'], ['Claims in last 3 years', 'None'], ['Licence', 'Valid · since 2021']], { span: 7, kvMin: '160px' }),
+      kv('Your quote', [['Plan', 'Comprehensive'], ['Annual premium incl. taxes', 'LKR 128,940.00', 'big'], ['Sum insured', 'LKR 4,200,000.00'], ['Excess', 'LKR 15,000.00'], ['Valid', 'Today only']], { span: 5, kvMin: '160px' }),
+      form('Your decision', 'The partner sees your decision and reason', [{ id: 'dec', label: 'Decision', seg: ['Approve', 'Approve with loading', 'Decline'], on: 1 }, { id: 'load', label: 'Premium loading', v: '15', pre: '%', hint: 'New annual premium LKR 148,281.00' }, { id: 'reason', label: 'Reason', area: true, full: true, v: 'Young driver. Approved with 15% loading and LKR 25,000 excess for drivers under 25.' }], { span: 12 }),
+      btns([['Submit decision', null, 'primary']], { justify: 'flex-start' })
+    ] };
+
+    const bindRows = [
+      [R('IBG-2026-01474', 'i-binding-approve'), S('Nuwan Jayawardena', 'NIC 199034500987'), 'Honda Grace 2019', 'Comprehensive', '176,420.00', '4 Dec, 09:12', C('Binding'), B('Review', 'i-binding-approve')],
+      [R('IBG-2026-01470', 'i-binding-approve'), S('Priyanka Mendis', 'NIC 875643210V'), 'Toyota Corolla 2016', 'Third Party Fire & Theft', '48,600.00', '3 Dec, 17:40', C('Binding'), B('Review', 'i-binding-approve')],
+      [R('IBG-2026-01467', 'i-binding-approve'), S('Lahiru Bandara', 'NIC 199812345678'), 'Suzuki Alto 2022', 'Comprehensive', '92,150.00', '3 Dec, 15:02', C('Binding'), B('Review', 'i-binding-approve')],
+      [R('IBG-2026-01464', 'i-binding-approve'), S('Harbour Freight (Pvt) Ltd', 'PV 00456123'), 'Isuzu Elf 2017', 'Comprehensive', '238,900.00', '3 Dec, 11:26', C('Binding'), B('Review', 'i-binding-approve')],
+      [R('IBG-2026-01459', 'i-binding-approve'), S('Sachini Gamage', 'NIC 200045612309'), 'Toyota Raize 2023', 'Comprehensive', '214,700.00', '2 Dec, 18:15', C('Binding'), B('Review', 'i-binding-approve')]
+    ];
+    SC['i-binding'] = { role: 'insurer', h: { pre: 'Binding queue', accent: '', sub: 'Customer consent received. Approve to bind cover with Insurer B.' }, blocks: [
+      bar('Search request, customer or NIC', [['All plans', 1], ['Comprehensive'], ['Third Party'], ['Third Party Fire & Theft']], [['Oldest first', 'Newest first'], 0]),
+      tbl('Bindings', '', ['Request No', 'Customer', 'Vehicle', 'Plan', ['Premium (LKR)', 'r'], 'Consent received', 'Status', ''], bindRows, { hasHead: false, minW: '940px', foot: 'Showing 5 of 12 waiting' })
+    ] };
+    SC['i-binding-approve'] = { role: 'insurer', h: { pre: 'Approve binding · IBG-2026-01474', accent: '', sub: 'Nuwan Jayawardena · Honda Grace 2019 · BOC Leasing · Colombo 02' }, blocks: [
+      kv('Your quote', [['Plan', 'Comprehensive'], ['Annual premium incl. taxes', 'LKR 176,420.00', 'big'], ['Sum insured', 'LKR 6,200,000.00'], ['Excess', 'LKR 20,000.00'], ['Add-ons', 'SRCC, Flood, Windscreen'], ['Cover from', '6 Dec 2026']], { span: 5, kvMin: '160px' }),
+      chk('Binding checks', 'All required before you approve', [['Customer consent verified by OTP', '4 Dec 2026, 09:12 · +94 71 ••• 4410', true], ['Customer agreed to terms', 'Answered Yes on the agreement step', true], ['Proposal form', 'Generated and signed', true], ['NIC and registration copies', '2 files attached', true], ['Pre-cover inspection', 'Not required for vehicles under 10 years', true]], { span: 7 }),
+      form('Binding details', '', [{ id: 'bstart', label: 'Cover start date', type: 'date', v: '2026-12-06' }, { id: 'bnote', label: 'Note to partner (optional)', v: '', ph: 'e.g. Policy documents within 24 hours' }], { span: 12 }),
+      btns([['Approve binding', null, 'primary'], ['Return with a query']], { justify: 'flex-start' })
+    ] };
+
+    SC['i-upload'] = { role: 'insurer', h: { pre: 'Upload policy · IBG-2026-01466', accent: '', sub: 'Ishara Gunawardena · Toyota Vitz 2018 · bound 3 Dec 2026' }, blocks: [
+      form('Policy', 'Required to issue the policy to the partner and customer', [
+        { id: 'pno', label: 'Policy number', v: 'B/MTR/26/004519', full: true },
+        { id: 'pstart', label: 'Start date', type: 'date', v: '2026-12-04' }, { id: 'pend', label: 'End date', type: 'date', v: '2027-12-03', hint: 'Must be after the start date' },
+        { id: 'ppdf', label: 'Policy PDF', upload: true, file: 'Policy_schedule_B-MTR-26-004519.pdf', ext: 'PDF', s: '1.1 MB' },
+        { id: 'pcard', label: 'Insurance card', upload: true, s: 'PDF, JPG or PNG, max 10 MB' },
+        { id: 'pqr', label: 'QR code', upload: true, s: 'PNG or SVG, max 2 MB' }
+      ], { span: 8 }),
+      kv('Bound cover', [['Plan', 'Comprehensive'], ['Annual premium', 'LKR 121,300.00'], ['Sum insured', 'LKR 3,900,000.00'], ['Interested party', 'BOC Leasing · Colombo 02'], ['Status', C('Binding')]], { span: 4, kvMin: '140px' }),
+      btns([['Submit policy', null, 'primary']], { justify: 'flex-start' })
+    ] };
+
+    SC['i-policies'] = { role: 'insurer', h: { pre: 'My policies', accent: '', sub: 'Policies issued by Insurer B through the gateway' }, blocks: [
+      bar('Search policy no, customer or registration', [['All', 1], ['Payment pending'], ['Paid'], ['Overdue']], [['This month', 'Quarter', 'Year'], 0]),
+      tbl('Policies', '', ['Policy No', 'Customer', 'Vehicle', 'Partner', 'Period', ['Premium (LKR)', 'r'], 'Payment'], [
+        [S('B/MTR/26/004512', '', true), 'Kasun Perera', 'Toyota Aqua · CAB-4521', 'BOC Leasing · Colombo 02', '10 Dec 2026 – 9 Dec 2027', '252,875.00', C('Payment pending')],
+        [S('B/MTR/26/004498', '', true), 'Fathima Rizwan', 'Toyota Premio · CBH-3310', 'BOC Leasing · Colombo 02', '4 Dec 2026 – 3 Dec 2027', '298,400.00', C('Paid')],
+        [S('B/MTR/26/004487', '', true), 'Sanduni Peiris', 'Toyota Axio · CAQ-7731', 'BOC Leasing · Kandy City', '2 Dec 2026 – 1 Dec 2027', '186,300.00', C('Paid')],
+        [S('B/MTR/26/004471', '', true), 'Dilini Abeysekara', 'Suzuki Swift · CBK-1180', 'Northgate Finance · Galle', '28 Nov 2026 – 27 Nov 2027', '118,760.00', C('Overdue')],
+        [S('B/MTR/26/004466', '', true), 'Gayan Perera', 'Honda Civic · CBN-8842', 'Harbour Leasing · Negombo', '25 Nov 2026 – 24 Nov 2027', '231,040.00', C('Paid')]
+      ], { hasHead: false, minW: '980px', foot: 'Showing 5 of 63 policies this month' })
+    ] };
+
+    const asibChart = chart('Quotes and policies issued', 'All partners and insurers, 2026', { seg: ['1W', '1M', '6M', '1Y'], segOn: 3, series: [[1820, 1950, 1890, 2140, 2260, 2190, 2410, 2580, 2470, 2720, 2650, 2810], [980, 1060, 1010, 1180, 1240, 1200, 1330, 1420, 1360, 1510, 1470, 1560]], names: ['Quotes', 'Policies issued'], max: 3000, yl: ['3k', '2.25k', '1.5k', '750', '0'], xl: months, tip: 9, tipLabel: 'October 2026', tipValue: '2,720 quotes · 1,510 issued' });
+    SC['a-overview'] = { role: 'asib', h: { pre: 'Welcome, ', accent: 'Shehani', sub: 'Here is the gateway today across every partner and insurer' }, blocks: [
+      kpi('Open submissions', '48', '11 older than 24 hours', I.inbox, 'blue'), kpi('Quotes today', '126', '+9% on last Tuesday', I.file, 'teal'), kpi('Desk cases', '9', '4 waiting for insurer terms', I.brief, 'amber'), kpi('Renewals due in 30 days', '214', 'LKR 41.6M premium', I.renew, 'green'),
+      lst('My work queue', 'Assigned to you, most urgent first', [
+        ['EX', 'Pricing failure · IBG-2026-01480', 'Insurer C macro returned no rate for Hybrid category', 'SLA 1h 20m', 'Open', 'a-exceptions'],
+        ['DS', 'Desk case · DSK-2026-0087', 'Ceylon Tea Traders · Property · terms pending from Insurer C', '2 of 3 terms', 'In review', 'a-desk-case'],
+        ['KP', 'Consent follow-up · IBG-2026-01482', 'Kasun Perera · OTP sent 26 hours ago', 'Call partner', 'Awaiting consent', 'd-request-asib'],
+        ['DU', 'Possible duplicate · C-20419', 'Kasun Perera · same NIC on two customer records', 'Review', 'Possible duplicate', 'a-customer'],
+        ['PY', 'Overdue payment · A/MV/25/118977', 'Mohamed Imran · LKR 264,300 · 9 days overdue', 'Chase', 'Overdue', 'a-payments']
+      ], { span: 7, seg: ['Assigned to me', 'Team', 'Overdue'], segOn: 0, link: 'Work queue', linkTo: 'a-queue' }),
+      { kind: 'minis', title: 'Pipeline', sub: 'Open requests by status', span: 5, link: 'Open', linkTo: 'a-queue', items: [['31', 'Quoting', 'Across 14 partners', 'a-queue'], ['12', 'Referred', '7 with Insurer B', 'a-queue'], ['18', 'Awaiting consent', '5 over 24 hours', 'a-queue'], ['9', 'Binding', 'Avg 3.1 hours to bind', 'a-queue']] },
+      asibChart
+    ] };
+
+    SC['a-queue'] = { role: 'asib', h: { pre: 'Work queue', accent: '', sub: 'Every request in the gateway' }, blocks: [
+      bar('Search request, customer, NIC or policy', [['Status: All', 1, true], ['Product: Motor', 0, true], ['Partner: All', 0, true], ['Insurer: All', 0, true], ['Pathway: All', 0, true]], [['Today', '7 days', '30 days'], 1]),
+      tbl('Requests', '', ['Request No', 'Customer', 'Partner', 'Product', 'Insurer', 'Pathway', 'Status', 'SLA', 'Owner'], [
+        [R('IBG-2026-01482', 'd-request-asib'), 'Kasun Perera', 'BOC Leasing · Colombo 02', 'Motor', 'Insurer B', C('API'), C('Awaiting consent'), S('26h open', '', true), 'Shehani W.'],
+        [R('IBG-2026-01481', 'd-request-asib'), 'Tharindu Silva', 'BOC Leasing · Colombo 02', 'Motor', '—', C('API'), C('Quoting'), '32m open', 'Unassigned'],
+        [R('IBG-2026-01480', 'd-request-asib'), 'Ayesha Nanayakkara', 'Harbour Leasing · Negombo', 'Motor', 'Insurer C', C('Macro'), C('Quoting'), S('Failed pricing', '', true), 'Shehani W.'],
+        [R('IBG-2026-01479', 'd-request-asib'), 'Malini Rajapaksa', 'BOC Leasing · Colombo 02', 'Motor', 'Insurer B', C('API'), C('Referred'), '3h 20m open', 'Insurer B'],
+        [R('IBG-2026-01477', 'd-request-asib'), 'Western Builders (Pvt) Ltd', 'Northgate Finance · Galle', 'Engineering', 'Insurer A', C('Desk'), C('Quoting'), '2 days open', 'Ravindu K.'],
+        [R('IBG-2026-01476', 'd-request-asib'), 'Ishara Gunawardena', 'BOC Leasing · Colombo 02', 'Motor', 'Insurer A', C('Portal'), C('Binding'), '18h open', 'Insurer A'],
+        [R('IBG-2026-01471', 'd-request-asib'), 'Fathima Rizwan', 'BOC Leasing · Colombo 02', 'Motor', 'Insurer C', C('Macro'), C('Policy issued'), 'Closed', 'Insurer C'],
+        [R('IBG-2026-01468', 'd-request-asib'), 'Kandy Agro Traders (Pvt) Ltd', 'BOC Leasing · Kandy City', 'Motor', 'Insurer A', C('API'), C('Declined'), 'Closed', 'Insurer A']
+      ], { hasHead: false, minW: '1080px', foot: 'Showing 1–8 of 1,204 requests' })
+    ] };
+
+    SC['a-exceptions'] = { role: 'asib', h: { pre: 'Exception queue', accent: '', sub: 'Requests that could not move on by themselves' }, blocks: [
+      kpi('Pricing failures', '4', 'Macro or rate table gaps', I.layers, 'red'), kpi('Insurer API errors', '3', 'Insurer A timeouts since 09:10', I.alert, 'amber'), kpi('Possible duplicates', '5', 'Same NIC or chassis', I.users, 'blue'), kpi('Incomplete data', '7', 'Missing fields after binding', I.file, 'teal'),
+      tbl('Exceptions', 'Assign one to yourself, then resolve it', ['Exception', 'Request', 'Detail', 'Raised', 'Assigned to', 'Status', ''], [
+        [S('Pricing failure', '', true), R('IBG-2026-01480', 'd-request-asib'), 'Insurer C macro v4.2 returned no rate for Hybrid category', 'Today, 09:52', 'Shehani W.', C('Assigned'), B('Resolve')],
+        [S('Insurer API error', '', true), R('IBG-2026-01478', 'd-request-asib'), 'Insurer A quote API timed out 3 times (504)', 'Today, 09:14', 'Unassigned', C('Open'), B('Assign to me')],
+        [S('Possible duplicate', '', true), R('IBG-2026-01482', 'd-request-asib'), 'NIC 199012345678 on customers C-20419 and C-20877', 'Today, 08:40', 'Shehani W.', C('Assigned'), B('Resolve', 'a-customer')],
+        [S('Incomplete data', '', true), R('IBG-2026-01466', 'd-request-asib'), 'Engine number missing on bound request', 'Yesterday, 17:22', 'Ravindu K.', C('Assigned'), B('Resolve')],
+        [S('Insurer API error', '', true), R('IBG-2026-01462', 'd-request-asib'), 'Binding call rejected: invalid chassis format', 'Yesterday, 15:05', 'Ravindu K.', C('Resolved'), B('View')]
+      ], { seg: ['All', 'Pricing', 'API', 'Duplicates', 'Data'], segOn: 0, minW: '1000px' })
+    ] };
+
+    SC['a-desk-new'] = { role: 'asib', h: { pre: 'New desk submission', accent: '', sub: 'Complex risks that are quoted by the desk, not by rate tables' }, blocks: [
+      { kind: 'tiles', title: 'Risk class', span: 12, on: 0, items: [['Property', 'Fire, allied perils, burglary', I.fire], ['Marine', 'Cargo, hull, inland transit', I.ship], ['Liability', 'Public, product, professional', I.scale], ['Engineering', 'Contractors all risks, machinery', I.gear], ['Medical', 'Group surgical and hospital', I.heart]] },
+      form('Client and risk', '', [
+        { id: 'cn', label: 'Client name', v: 'Ceylon Tea Traders (Pvt) Ltd' }, { id: 'br', label: 'Business registration No', v: 'PV 00087412' },
+        { id: 'loc', label: 'Risk location', v: 'No. 18, Factory Road, Ekala, Ja-Ela', full: true },
+        { id: 'si', label: 'Sum insured', pre: 'LKR', v: '420,000,000.00' }, { id: 'per', label: 'Period', v: '1 Jan 2027 – 31 Dec 2027' },
+        { id: 'ch', label: 'Channel', select: true, v: 'Direct client', opts: ['Direct client', 'BOC Leasing · Colombo 02', 'Northgate Finance · Galle'] }, { id: 'ins', label: 'Approach insurers', select: true, v: 'Insurer A, B and C', opts: ['Insurer A, B and C', 'Insurer A only'] },
+        { id: 'desc', label: 'Risk description', area: true, full: true, v: 'Tea blending and packing warehouse, 3 buildings, sprinklered. Stock value peaks in March and September.' }
+      ], { span: 8 }),
+      form('Documents', 'Proposal, survey report, financials', [
+        { id: 'd1', label: 'Proposal form', upload: true, file: 'Proposal_Ceylon_Tea_Traders.pdf', ext: 'PDF', s: '2.4 MB', full: true },
+        { id: 'd2', label: 'Risk survey report', upload: true, file: 'Fire_survey_Ekala_2026.pdf', ext: 'PDF', s: '6.8 MB', full: true },
+        { id: 'd3', label: 'More documents', upload: true, s: 'PDF, JPG, XLSX · max 20 MB each', full: true }
+      ], { span: 4 }),
+      btns([['Submit to desk', null, 'primary'], ['Save draft']], { justify: 'flex-start' })
+    ] };
+
+    SC['a-desk-case'] = { role: 'asib', h: { pre: 'Desk case DSK-2026-0087', accent: '', sub: 'Ceylon Tea Traders (Pvt) Ltd · Property · Fire and allied perils · LKR 420M' }, blocks: [
+      chk('Evaluation checklist', '4 of 6 complete', [['Occupancy and construction confirmed', 'Survey dated 12 Nov 2026', true], ['Sum insured basis verified', 'Reinstatement value, stock declared monthly', true], ['Fire protection', 'Sprinklers and hydrants, last service Sep 2026', true], ['Claims history, 5 years', 'One claim 2023, LKR 1.2M, settled', true], ['Reinsurance placement', 'Facultative needed above LKR 300M', false, 'Pending'], ['Client sign-off on terms', 'After comparison is approved', false, 'Pending']], { span: 6 }),
+      tbl('Insurer terms', 'Received from insurers for this risk', ['Insurer', 'Rate', ['Premium (LKR)', 'r'], 'Excess', 'Status'], [
+        [S('Insurer A', '', true), '0.18%', '756,000.00', '5% of claim, min LKR 250k', C('Received')], [S('Insurer B', '', true), '0.16%', '672,000.00', '10% of claim, min LKR 300k', C('Received')], [S('Insurer C', '', true), '—', '—', '—', C('Pending')]
+      ], { span: 6, minW: '520px' }),
+      form('Approved comparison', 'Upload the comparison signed off by the desk manager', [{ id: 'cmp', label: 'Comparison document', upload: true, s: 'PDF or XLSX · max 20 MB', full: true }, { id: 'cmpnote', label: 'Recommendation note', area: true, full: true, v: '', ph: 'Summary for the client' }], { span: 12 }),
+      btns([['Upload approved comparison', null, 'primary'], ['Chase Insurer C']], { justify: 'flex-start' })
+    ] };
+
+    SC['a-customers'] = { role: 'asib', h: { pre: 'Customers & risks', accent: '', sub: 'All customers across partners, with data-quality flags' }, blocks: [
+      bar('Search name, NIC, business reg no or mobile', [['All', 1], ['Possible duplicate'], ['Missing email'], ['Incomplete']], null),
+      tbl('Customers', '', ['Customer', 'NIC / Business reg', 'Mobile', 'Partner', ['Vehicles', 'r'], ['Policies', 'r'], 'Flags'], [
+        [R('Kasun Perera', 'a-customer'), '199012345678', '+94 77 456 7123', 'BOC Leasing · Colombo 02', '2', '2', { chips: ['Possible duplicate'] }],
+        [R('Fathima Rizwan', 'a-customer'), '199578001234', '+94 71 220 9845', 'BOC Leasing · Colombo 02', '1', '1', { chips: ['Data OK'] }],
+        [R('Kandy Agro Traders (Pvt) Ltd', 'a-customer'), 'PV 00123456', '+94 81 223 4410', 'BOC Leasing · Kandy City', '4', '3', { chips: ['Missing email'] }],
+        [R('Ayesha Nanayakkara', 'a-customer'), '199845600123', '+94 76 118 2290', 'Harbour Leasing · Negombo', '1', '0', { chips: ['Incomplete', 'Missing email'] }],
+        [R('Ceylon Tea Traders (Pvt) Ltd', 'a-customer'), 'PV 00087412', '+94 11 223 6600', 'Direct client', '0', '1', { chips: ['Data OK'] }],
+        [R('Mohamed Imran', 'a-customer'), '198812300456', '+94 75 903 1182', 'BOC Leasing · Colombo 02', '1', '1', { chips: ['Data OK'] }]
+      ], { hasHead: false, minW: '960px', foot: 'Showing 1–6 of 18,240 customers' })
+    ] };
+
+    SC['a-customer'] = { role: 'asib', h: { pre: 'Kasun Perera', accent: '', sub: 'Customer C-20419 · NIC 199012345678 · since March 2023' }, blocks: [
+      ban('warn', 'Possible duplicate', 'Customer C-20877 "Kasun Perera" has the same NIC and mobile. Merge to keep one record.', { btn: 'Review and merge' }),
+      kv('Customer', [['Name', 'Kasun Perera'], ['NIC', '199012345678'], ['Mobile', '+94 77 456 7123'], ['Email', 'kasun.perera@example.com'], ['Address', '42/1 Peradeniya Road, Kandy 20000'], ['Partner', 'BOC Leasing · Colombo 02']], { span: 4, kvMin: '150px' }),
+      tbl('Linked vehicles', '', ['Vehicle', 'Registration', 'Chassis No', ['Value (LKR)', 'r'], 'Finance ref'], [[S('Toyota Aqua 2019', '', true), 'CAB-4521', 'NHP10-6789012', '8,500,000.00', 'LF/C02/2026/00418'], [S('Honda Dio 2020', '', true), 'BGJ-3371', 'JF31-1204478', '420,000.00', '—']], { span: 8, minW: '620px' }),
+      tbl('Policies', '', ['Policy No', 'Insurer', 'Plan', 'Period', ['Premium (LKR)', 'r'], 'Payment'], [[S('B/MTR/26/004512', '', true), 'Insurer B', 'Comprehensive', '10 Dec 2026 – 9 Dec 2027', '252,875.00', C('Payment pending')], [S('C/MOT/25/49810', '', true), 'Insurer C', 'Third Party', '3 Mar 2026 – 2 Mar 2027', '6,950.00', C('Paid')]], { span: 12, minW: '760px' })
+    ] };
+
+    SC['a-policies'] = { role: 'asib', h: { pre: 'Policies & renewals', accent: '', sub: 'All policies issued through the gateway' }, blocks: [
+      bar('Search policy no, customer or registration', [['Insurer: All', 1, true], ['Partner: All', 0, true], ['Product: All', 0, true]], [['All policies', 'Renew in 7 days', '30 days', '60 days'], 2]),
+      tbl('Renewal worklist', '214 policies expire in the next 30 days', ['Policy No', 'Customer', 'Partner', 'Insurer', 'Expires', ['Premium (LKR)', 'r'], 'Payment', ''], [
+        [S('B/MTR/25/003118', '', true), 'Sanduni Peiris', 'BOC Leasing · Kandy City', 'Insurer B', '24 Dec 2026', '186,300.00', C('Paid'), B('Start renewal quote', 'Q04-Product.dc.html')],
+        [S('A/MV/25/118204', '', true), 'Chaminda Herath', 'BOC Leasing · Colombo 02', 'Insurer A', '29 Dec 2026', '142,880.00', C('Paid'), B('Start renewal quote')],
+        [S('C/MOT/25/55190', '', true), 'Asanka Weerasinghe', 'Harbour Leasing · Negombo', 'Insurer C', '2 Jan 2027', '331,050.00', C('Payment pending'), B('Start renewal quote')],
+        [S('B/MTR/25/003402', '', true), 'Dilini Abeysekara', 'Northgate Finance · Galle', 'Insurer B', '5 Jan 2027', '118,760.00', C('Paid'), B('Start renewal quote')],
+        [S('A/MV/25/118977', '', true), 'Mohamed Imran', 'BOC Leasing · Colombo 02', 'Insurer A', '6 Jan 2027', '264,300.00', C('Overdue'), B('Start renewal quote')]
+      ], { minW: '1060px', foot: 'Showing 5 of 214' })
+    ] };
+
+    SC['a-payments'] = { role: 'asib', h: { pre: 'Payment status', accent: '', sub: 'Premium payments from partners to insurers' }, blocks: [
+      kpi('Pending', 'LKR 3.42M', '18 policies', I.clock, 'amber', 4), kpi('Paid this month', 'LKR 12.7M', '71 policies', I.check, 'green', 4), kpi('Overdue', 'LKR 1.06M', '6 policies · oldest 21 days', I.alert, 'red', 4),
+      tbl('Policies', '', ['Policy No', 'Customer', 'Partner', 'Insurer', 'Due', ['Premium (LKR)', 'r'], 'Status', ''], [
+        [S('A/MV/25/118977', '', true), 'Mohamed Imran', 'BOC Leasing · Colombo 02', 'Insurer A', '29 Nov 2026', '264,300.00', C('Overdue'), B('Mark as paid')],
+        [S('B/MTR/26/004471', '', true), 'Dilini Abeysekara', 'Northgate Finance · Galle', 'Insurer B', '2 Dec 2026', '118,760.00', C('Overdue'), B('Mark as paid')],
+        [S('B/MTR/26/004512', '', true), 'Kasun Perera', 'BOC Leasing · Colombo 02', 'Insurer B', '10 Jan 2027', '252,875.00', C('Payment pending'), B('Mark as paid')],
+        [S('C/MOT/25/55190', '', true), 'Asanka Weerasinghe', 'Harbour Leasing · Negombo', 'Insurer C', '2 Jan 2027', '331,050.00', C('Payment pending'), B('Mark as paid')],
+        [S('B/MTR/26/004498', '', true), 'Fathima Rizwan', 'BOC Leasing · Colombo 02', 'Insurer B', '4 Jan 2027', '298,400.00', C('Paid'), S('Paid 6 Dec', '', false)]
+      ], { seg: ['All', 'Pending', 'Paid', 'Overdue'], segOn: 0, minW: '1000px' })
+    ] };
+
+    SC['a-claims'] = { role: 'asib', h: { pre: 'Claims', accent: '', sub: 'Claims register for policies placed through ASIB', btn: 'Register claim', btnIcon: I.plus }, blocks: [
+      bar('Search claim no, policy or customer', [['All', 1], ['Open'], ['Docs pending'], ['With insurer'], ['Settled']], [['30 days', '90 days', 'Year'], 1]),
+      tbl('Claims', '', ['Claim No', 'Policy', 'Customer', 'Incident', 'Date', 'Insurer ref', 'Status', 'Next follow-up'], [
+        [R('CLM-2026-0312', 'a-claim'), 'B/MTR/26/004487', 'Sanduni Peiris', 'Rear-end collision, Kandy Road', '2 Dec 2026', 'B-CL-88214', C('Docs pending'), '9 Dec 2026'],
+        [R('CLM-2026-0309', 'a-claim'), 'A/MV/25/118204', 'Chaminda Herath', 'Windscreen damage', '28 Nov 2026', 'A-77120', C('With insurer'), '10 Dec 2026'],
+        [R('CLM-2026-0301', 'a-claim'), 'C/MOT/25/55190', 'Asanka Weerasinghe', 'Flood damage, Kelaniya', '19 Nov 2026', 'C-2026-4411', C('With insurer'), '12 Dec 2026'],
+        [R('CLM-2026-0294', 'a-claim'), 'B/MTR/26/004466', 'Gayan Perera', 'Side mirror theft', '12 Nov 2026', 'B-CL-87730', C('Settled'), '—']
+      ], { hasHead: false, minW: '1060px' })
+    ] };
+
+    SC['a-claim'] = { role: 'asib', h: { pre: 'Claim CLM-2026-0312', accent: '', sub: 'Sanduni Peiris · Toyota Axio CAQ-7731 · policy B/MTR/26/004487', btn: 'Log follow-up', btnIcon: I.plus }, blocks: [
+      kv('Incident', [['Date and time', '2 Dec 2026, 18:40'], ['Place', 'Kandy Road, Kadawatha'], ['Type', 'Rear-end collision'], ['Third party involved', 'Yes · WP CAD-1182'], ['Police report', 'Kadawatha · No 4471/26'], ['Estimated loss', 'LKR 385,000.00']], { span: 7, kvMin: '180px' }),
+      kv('Insurer', [['Insurer', 'Insurer B'], ['Insurer claim ref', 'B-CL-88214'], ['Assessor', 'Assigned 3 Dec 2026'], ['Status', C('Docs pending')]], { span: 5, kvMin: '150px' }),
+      chk('Document checklist', '3 of 5 received', [['Claim form', 'Signed by insured', true], ['Driving licence copy', 'Received 3 Dec', true], ['Police report', 'Received 3 Dec', true], ['Repair estimate', 'From authorised garage', false, 'Pending'], ['Photographs of damage', 'At least 6 photos', false, 'Pending']], { span: 6 }),
+      tl('Follow-ups', [['Claim registered', '2 Dec 2026, 20:10 · Shehani W.', 'done'], ['Notified Insurer B', '3 Dec 2026, 09:02 · ref B-CL-88214', 'done'], ['Asked customer for estimate and photos', '5 Dec 2026 · SMS and call', 'done'], ['Next follow-up', '9 Dec 2026 · call customer', 'now']], { span: 6 })
+    ] };
+
+    const misChart = chart('Gross written premium', 'LKR millions, all insurers, 2026', { seg: ['Branch', 'Product', 'Insurer', 'Partner'], segOn: 2, series: [[12.1, 13.4, 12.8, 14.2, 15.0, 14.6, 15.9, 16.4, 15.7, 17.2, 16.8, 18.1], [11.0, 11.8, 11.6, 12.4, 13.1, 13.0, 13.8, 14.2, 13.9, 14.8, 14.6, 15.2]], names: ['2026', '2025'], max: 20, yl: ['20M', '15M', '10M', '5M', '0'], xl: months, tip: 10, tipLabel: 'November 2026', tipValue: 'LKR 16.8M · +15% on 2025' });
+    SC['a-reports'] = { role: 'asib', h: { pre: 'Reports & MIS', accent: '', sub: 'January to December 2026 · all branches', btn: 'Export', btnIcon: I.upload }, blocks: [
+      kpi('Average turnaround', '1.6 days', 'Request to policy issued', I.clock, 'blue'), kpi('Conversion', '58%', 'Quotes that became policies', I.check, 'green'), kpi('Renewal retention', '79%', '+3 points on 2025', I.renew, 'teal'), kpi('Premium written', 'LKR 182.4M', '+14% on 2025', I.money, 'amber'),
+      misChart,
+      lst('By insurer', 'Share of premium written', [['A', 'Insurer A', 'LKR 71.1M · 1,604 policies', '39%', null, null, null, '39%'], ['B', 'Insurer B', 'LKR 62.0M · 1,472 policies', '34%', null, null, null, '34%'], ['C', 'Insurer C', 'LKR 49.3M · 1,118 policies', '27%', null, null, null, '27%']], { span: 6 }),
+      lst('By partner', 'Top partners by premium', [['BC', 'BOC Leasing · Colombo 02', 'LKR 38.2M · conversion 62%', '21%', null, null, null, '21%'], ['BK', 'BOC Leasing · Kandy City', 'LKR 27.4M · conversion 59%', '15%', null, null, null, '15%'], ['NG', 'Northgate Finance · Galle', 'LKR 21.9M · conversion 54%', '12%', null, null, null, '12%'], ['HN', 'Harbour Leasing · Negombo', 'LKR 18.2M · conversion 51%', '10%', null, null, null, '10%']], { span: 6 })
+    ] };
+
+    SC['a-users'] = { role: 'asib', h: { pre: 'Users', accent: '', sub: 'People who can sign in to the gateway', btn: 'Add user', btnIcon: I.plus }, blocks: [
+      bar('Search name, mobile or organisation', [['All roles', 1], ['Partner'], ['Insurer'], ['ASIB']], null),
+      tbl('Users', '', ['Name', 'Mobile', 'Role', 'Organisation', 'Branch', 'Status', ''], [
+        [S('Nadeesha Fernando', 'nadeesha.f@bocleasing.example', true), '+94 77 312 4455', 'Partner', 'BOC Leasing', 'Colombo 02', C('Active'), B('Edit', 'a-user-edit')],
+        [S('Dilan Jayasuriya', 'dilan.j@insurer-b.example', true), '+94 71 880 2231', 'Insurer', 'Insurer B', 'Motor underwriting', C('Active'), B('Edit', 'a-user-edit')],
+        [S('Shehani Wickramasinghe', 'shehani.w@asib.example', true), '+94 76 445 9012', 'ASIB', 'ASIB', 'Motor desk', C('Active'), B('Edit', 'a-user-edit')],
+        [S('Ravindu Kumarasinghe', 'ravindu.k@asib.example', true), '+94 70 214 7788', 'ASIB', 'ASIB', 'Desk', C('Active'), B('Edit', 'a-user-edit')],
+        [S('Kamal Wijeratne', 'kamal.w@bocleasing.example', true), '+94 77 650 1194', 'Partner', 'BOC Leasing', 'Kandy City', C('Inactive'), B('Edit', 'a-user-edit')]
+      ], { hasHead: false, minW: '940px', foot: 'Showing 1–5 of 342 users' })
+    ] };
+    const roleOn = tiles['a-user-edit-role'] !== undefined ? tiles['a-user-edit-role'] : 0;
+    SC['a-user-edit'] = { role: 'asib', h: { pre: 'Edit user', accent: '', sub: 'Nadeesha Fernando · last signed in today, 08:52' }, blocks: [
+      form('Details', '', [
+        { id: 'un', label: 'Full name', v: 'Nadeesha Fernando', full: true }, { id: 'um', label: 'Mobile', type: 'tel', v: '+94 77 312 4455', hint: 'Used for sign-in OTP' }, { id: 'ue', label: 'Email', type: 'email', v: 'nadeesha.f@bocleasing.example' },
+        { id: 'ur', label: 'Role', seg: ['Partner', 'Insurer', 'ASIB'], on: 0, full: true },
+        { id: 'uo', label: 'Organisation', select: true, v: 'BOC Leasing', opts: ['BOC Leasing', 'Northgate Finance', 'Harbour Leasing'] }, { id: 'ub', label: 'Branch', select: true, v: 'Colombo 02', opts: ['Colombo 02', 'Kandy City', 'Galle'] },
+        { id: 'ua', label: 'Active', toggle: true, on: true, s: 'Inactive users cannot sign in', full: true }
+      ], { span: 8 }),
+      kv('Access for this role', [['Sees', 'Own organisation and branch only'], ['Can', 'Create quotes, send consent OTP, view policies'], ['Cannot', 'See other branches or insurer settings']], { span: 4, kvMin: '200px' }),
+      btns([['Save user', null, 'primary'], ['Cancel']], { justify: 'flex-start' })
+    ] };
+
+    SC['a-partners'] = { role: 'asib', h: { pre: 'Partners & insurers', accent: '', sub: 'Organisations connected to the gateway', btn: 'Add insurer', btnIcon: I.plus }, blocks: [
+      tbl('Insurers', 'How each insurer prices and binds', ['Insurer', 'Products', 'Pricing method', 'Binding method', ['Active plans', 'r'], 'Status'], [
+        [S('Insurer A', '', true), 'Motor, Travel, Fire', C('API'), C('API'), '9', C('Active')], [S('Insurer B', '', true), 'Motor, Personal Accident', C('API'), C('Portal'), '7', C('Active')], [S('Insurer C', '', true), 'Motor, Fire, Travel', C('Macro'), C('Portal'), '6', C('Active')]
+      ], { span: 7, seg: ['Insurers', 'Partners'], segOn: 0, minW: '600px' }),
+      form('Insurer B settings', '', [
+        { id: 'pm', label: 'Pricing method', seg: ['API', 'Macro'], on: 0 }, { id: 'bm', label: 'Binding method', seg: ['API', 'Portal'], on: 1 },
+        { id: 'ep', label: 'Quote API endpoint', v: 'https://api.insurer-b.example/v2/motor/quote', full: true },
+        { id: 'rf', label: 'Accept referrals', toggle: true, on: true, s: 'Send referred cases to underwriters', full: true },
+        { id: 'sla', label: 'Referral response time', pre: 'hours', v: '4', full: true }
+      ], { span: 5 }),
+      btns([['Save insurer settings', null, 'primary']], { justify: 'flex-start' })
+    ] };
+
+    SC['a-plans'] = { role: 'asib', h: { pre: 'Plans, add-ons & questions', accent: '', sub: 'What each insurer offers and when a quote stops or refers', btn: 'Add plan', btnIcon: I.plus }, blocks: [
+      bar('Search plans', [['Insurer A'], ['Insurer B', 1], ['Insurer C']], [['Motor', 'Travel', 'Fire', 'Personal Accident'], 0]),
+      tbl('Plans · Insurer B', '', ['Plan', 'Sum insured range (LKR)', 'Base rate', ['Excess (LKR)', 'r'], 'Status'], [[S('Comprehensive', '', true), '1,000,000 – 25,000,000', '2.50%', '25,000.00', C('Active')], [S('Third Party Fire & Theft', '', true), '500,000 – 10,000,000', '0.85%', '15,000.00', C('Active')], [S('Third Party', '', true), 'Fixed', 'LKR 6,950 flat', '—', C('Active')]], { span: 12, minW: '700px' }),
+      tbl('Add-on covers', '', ['Add-on', 'Limit', ['Premium', 'r'], 'Status'], [[S('SRCC', '', true), 'Up to sum insured', '0.10%', C('Active')], [S('Terrorism', '', true), 'Up to sum insured', '0.08%', C('Active')], [S('Flood', '', true), 'Up to sum insured', '0.15%', C('Active')], [S('Personal Accident', '', true), 'LKR 500,000 per seat', 'LKR 1,200', C('Active')], [S('Windscreen', '', true), 'LKR 150,000', 'LKR 2,500', C('Active')], [S('Towing', '', true), 'LKR 25,000 per event', 'LKR 900', C('Inactive')]], { span: 6, minW: '480px' }),
+      tbl('Pre-qualification questions', 'Outcome when the answer is No', ['Question', 'If No'], [['Does the driver hold a valid licence?', C('Stop quote')], ['Is the vehicle used only as stated, not for hire?', C('Stop quote')], ['Is the vehicle 15 years old or less?', C('Refer')], ['Are all drivers 25 or older?', C('Refer')], ['No claims in the last 3 years?', C('Refer')]], { span: 6, minW: '440px' })
+    ] };
+
+    SC['a-pricing'] = { role: 'asib', h: { pre: 'Pricing versions', accent: '', sub: 'Insurer rating macros used for Macro pricing', btn: 'Upload macro', btnIcon: I.upload }, blocks: [
+      ban('info', 'Two people approve every version', 'The approver must be a different person from the uploader. A version goes live only after it passes the test set.'),
+      tbl('Versions', '', ['Version', 'Insurer', 'Uploaded by', 'Uploaded', 'Test result', 'Approved by', 'Status', ''], [
+        [S('C-Motor v4.3', '', true), 'Insurer C', 'Ravindu K.', '7 Dec 2026', S('112 of 112 passed', '', false), '—', C('Testing'), B('Approve')],
+        [S('C-Motor v4.2', '', true), 'Insurer C', 'Shehani W.', '2 Oct 2026', '112 of 112 passed', 'Ravindu K.', C('Live'), B('Retire')],
+        [S('C-Fire v1.4', '', true), 'Insurer C', 'Shehani W.', '5 Dec 2026', S('3 of 48 failed', '', false), '—', C('Failed'), B('View results')],
+        [S('C-Motor v4.1', '', true), 'Insurer C', 'Ravindu K.', '14 Jul 2026', '108 of 108 passed', 'Shehani W.', C('Retired'), B('View')]
+      ], { minW: '1000px' }),
+      kv('C-Motor v4.3 · test run', [['File', 'InsurerC_Motor_rating_v4.3.xlsm'], ['Test cases', '112 passed, 0 failed'], ['Largest change', '+4.2% for Hybrid, 1.5–2.0 L'], ['Uploaded by', 'Ravindu Kumarasinghe'], ['You can approve', 'Yes · you did not upload it']], { span: 12, kvMin: '200px' })
+    ] };
+
+    SC['a-audit'] = { role: 'asib', h: { pre: 'Audit log', accent: '', sub: 'Who did what, and when', btn: 'Export', btnIcon: I.upload }, blocks: [
+      bar('Search user, record or action', [['All', 1], ['Quotes'], ['Consent'], ['Binding'], ['Pricing'], ['Users']], [['Today', '7 days', '30 days'], 0]),
+      tbl('Events', '', ['Time', 'Who', 'Role', 'Action', 'Record', 'Details'], [
+        ['10:26:14', 'Nadeesha Fernando', 'Partner', S('Sent consent OTP', '', true), 'IBG-2026-01482', 'To +94 77 ••• 7123'],
+        ['10:12:03', 'Nadeesha Fernando', 'Partner', S('Created quote', '', true), 'IBG-2026-01482', 'Motor · Toyota Aqua 2019'],
+        ['09:58:40', 'Ravindu Kumarasinghe', 'ASIB', S('Uploaded pricing macro', '', true), 'C-Motor v4.3', 'InsurerC_Motor_rating_v4.3.xlsm'],
+        ['09:52:11', 'System', '—', S('Pricing failed', '', true), 'IBG-2026-01480', 'No rate for Hybrid category'],
+        ['09:40:27', 'System', '—', S('Referred to insurer', '', true), 'IBG-2026-01479', 'Rule: drivers 25 or older'],
+        ['09:12:55', 'Dilan Jayasuriya', 'Insurer', S('Approved binding', '', true), 'IBG-2026-01474', 'Cover from 6 Dec 2026'],
+        ['08:52:18', 'Nadeesha Fernando', 'Partner', S('Signed in', '', true), '—', 'OTP to +94 77 ••• 4455']
+      ], { hasHead: false, minW: '940px', foot: 'Showing 7 of 1,862 events today' })
+    ] };
+
+    const scr = SC[screen] || SC['p-home'];
+    const role = scr.role;
+    const active = ACTIVE[screen] || '';
+
+    const menu = MENUS[role].map((m) => {
+      if (m.length === 2) return { isGroup: true, isItem: false, label: m[1] };
+      const on = m[0] === active;
+      const ext = String(m[3]).indexOf('.dc.html') > -1;
+      return { isGroup: false, isItem: true, id: m[0], label: m[1], icon: m[2], href: ext ? m[3] : '#' + m[0], go: ext ? () => {} : go(m[3]),
+        aria: on ? 'page' : 'false', bg: on ? '#0055A5' : 'transparent', fg: on ? '#FFFFFF' : '#D6E5F5', w: on ? 600 : 500,
+        hasCount: !!m[4], count: m[4] || '', cBg: on ? '#FFFFFF' : '#2F78C0', cFg: on ? '#0055A5' : '#FFFFFF' };
+    });
+
+    const TONES = { blue: ['#EEF4FB', '#0055A5'], teal: ['#E6F4F5', '#0E7C86'], amber: ['#FFF4E0', '#8A5A00'], green: ['#E8F5EE', '#1F7A55'], red: ['#FDECEE', '#C2273B'] };
+    const BAN = { info: ['#EEF4FB', '#003870', I.info], warn: ['#FFF4E0', '#6B4600', I.alert], error: ['#FDECEE', '#8E1B2A', I.alert], ok: ['#E8F5EE', '#155C40', I.check] };
+
+    const mkSeg = (id, opts, def) => {
+      const cur = segs[id] !== undefined ? segs[id] : (def || 0);
+      return (opts || []).map((l, j) => ({ l: l, on: j === cur, w: j === cur ? 600 : 500, bg: j === cur ? '#0055A5' : 'transparent', fg: j === cur ? '#FFFFFF' : '#14213D',
+        pick: () => set({ segs: Object.assign({}, segs, { [id]: j }) }) }));
+    };
+    const cell = (x, col) => {
+      const base = { isText: false, isChip: false, isLink: false, isBtn: false, isChips: false, hasSub: false, v: '', sub: '', bg: '', fg: '#14213D', w: 400,
+        align: col.r ? 'right' : 'left', ws: col.r ? 'nowrap' : 'normal', go: () => {}, list: [] };
+      if (x === null || x === undefined || typeof x !== 'object') return Object.assign(base, { isText: true, v: x === null || x === undefined ? '' : String(x), w: col.r ? 500 : 400 });
+      if (x.chip) { const c = chipC(x.chip); return Object.assign(base, { isChip: true, v: x.chip, bg: c[0], fg: c[1], ws: 'nowrap' }); }
+      if (x.link) return Object.assign(base, { isLink: true, v: x.link, go: go(x.to), ws: 'nowrap' });
+      if (x.btn) return Object.assign(base, { isBtn: true, v: x.btn, go: go(x.to && x.to.indexOf('.dc.html') < 0 ? x.to : null), align: 'right' });
+      if (x.chips) return Object.assign(base, { isChips: true, list: x.chips.map((s) => ({ v: s, bg: chipC(s)[0], fg: chipC(s)[1] })) });
+      return Object.assign(base, { isText: true, v: x.v, sub: x.sub || '', hasSub: !!x.sub, w: x.b ? 600 : 400, ws: x.b ? 'nowrap' : base.ws });
+    };
+
+    const blocks = scr.blocks.map((b, i) => {
+      const id = screen + '-' + i;
+      const k = b.kind;
+      const noCard = k === 'toolbar' || k === 'buttons' || k === 'banner';
+      const o = {
+        id: id, aria: b.title || b.label || k, span: compact ? 12 : (b.span || 12),
+        isKpi: k === 'kpi', isTable: k === 'table', isList: k === 'list', isMinis: k === 'minis', isChart: k === 'chart', isKv: k === 'kv', isTimeline: k === 'timeline',
+        isDocs: k === 'docs', isForm: k === 'form', isChecklist: k === 'checklist', isBanner: k === 'banner', isButtons: k === 'buttons', isToolbar: k === 'toolbar',
+        isText: k === 'text', isTiles: k === 'tiles', isPlaceholder: k === 'placeholder',
+        cardBg: noCard ? 'transparent' : '#FFFFFF', cardBorder: noCard ? 'none' : '1px solid #E4E7EC', pad: noCard ? '0' : (compact ? '18px' : '24px'),
+        title: b.title || '', sub: b.sub || '', hasSub: !!b.sub, text: b.text || '',
+        hasHead: !noCard && k !== 'kpi' && k !== 'placeholder' && b.hasHead !== false && !!b.title,
+        hasSeg: !!b.seg && k !== 'toolbar' ? true : (k === 'toolbar' && !!b.seg),
+        seg: mkSeg(id, k === 'toolbar' ? b.seg : b.seg, b.segOn),
+        hasLink: !!b.link, link: b.link || '', linkGo: go(b.linkTo),
+        items: [], cols: [], rows: [], fields: [], chips: [], legend: [], yl: [], xl: [], minW: b.minW || '100%', kvMin: b.kvMin || '160px',
+        hasFoot: !!b.foot, foot: b.foot || '', search: b.search || '', justify: b.justify || 'flex-start'
+      };
+      if (k === 'kpi') { const t = TONES[b.tone] || TONES.blue; Object.assign(o, { label: b.label, value: b.value, note: b.note, icon: b.icon, iconBg: t[0], iconFg: t[1], noteFg: b.tone === 'red' ? '#C2273B' : '#5B6577' }); }
+      if (k === 'banner') { const t = BAN[b.tone] || BAN.info; Object.assign(o, { tBg: t[0], tFg: t[1], tIcon: t[2], hasBtn: !!b.btn, btn: b.btn || '' }); }
+      if (k === 'toolbar') {
+        o.chips = (b.chips || []).map((c, j) => {
+          const key = id + '-' + j; const on = chipsOn[key] !== undefined ? chipsOn[key] : !!c[1];
+          return { l: c[0], on: on, drop: !!c[2], w: on ? 600 : 500, bg: on ? '#E6F4F5' : '#FFFFFF', fg: on ? '#0B5F66' : '#14213D', border: on ? '1.5px solid #0E7C86' : '1px solid #8792A6',
+            pick: () => set({ chipsOn: Object.assign({}, chipsOn, { [key]: !on }) }) };
+        });
+      }
+      if (k === 'table') {
+        const cols = b.cols.map((c) => Array.isArray(c) ? { l: c[0], r: c[1] === 'r' } : { l: c, r: false });
+        o.cols = cols.map((c) => ({ l: c.l, align: c.r ? 'right' : 'left' }));
+        o.rows = b.rows.map((r, j) => ({ bg: '#FFFFFF', cells: r.map((x, ci) => cell(x, cols[ci] || {})) }));
+      }
+      if (k === 'list') {
+        o.items = b.items.map((r, j) => {
+          const c = r[4] ? chipC(r[4]) : ['', ''];
+          return { line: j === 0 ? 'none' : '1px solid #EEF1F5', hasAv: true, av: r[0], avBg: '#EEF4FB', avFg: '#003870', t: r[1], s: r[2],
+            hasTo: !!r[5], noTo: !r[5], go: go(r[5]), hasV: !!r[3], v: r[3] || '', hasChip: !!r[4], chip: r[4] || '', cBg: c[0], cFg: c[1],
+            hasVs: !!r[6], vs: r[6] || '', vsFg: '#5B6577', hasBar: !!r[7], bar: r[7] || '0%', barC: j === 0 ? '#0055A5' : (j === 1 ? '#2F78C0' : '#0E7C86') };
+        });
+      }
+      if (k === 'minis') o.items = b.items.map((r) => { const c = chipC(r[1]); return { v: r[0], l: r[1], s: r[2], cBg: c[0], cFg: c[1], go: go(r[3]) }; });
+      if (k === 'chart') {
+        const mx = b.max; const n = b.series[0].length;
+        const pts = (arr) => arr.map((v, j) => [Math.round(j * 1000 / (n - 1)), Math.round(240 - (v / mx) * 236)]);
+        const line = (p) => 'M' + p.map((q) => q[0] + ' ' + q[1]).join(' L');
+        const p1 = pts(b.series[0]); const p2 = b.series[1] ? pts(b.series[1]) : null;
+        const tp = p1[b.tip];
+        Object.assign(o, { l1: line(p1), a1: line(p1) + ' L1000 240 L0 240 Z', l2: p2 ? line(p2) : 'M0 0', cursor: 'M' + tp[0] + ' ' + tp[1] + ' V240',
+          tipL: (tp[0] / 10) + '%', tipT: (tp[1] / 240 * 100) + '%', tipLabel: b.tipLabel, tipValue: b.tipValue,
+          legend: [{ n: b.names[0], c: '#0055A5' }].concat(b.names[1] ? [{ n: b.names[1], c: '#0E7C86' }] : []), yl: b.yl, xl: compact ? b.xl.filter((x, j) => j % 3 === 0) : b.xl });
+      }
+      if (k === 'kv') o.items = b.items.map((r) => {
+        const v = r[1];
+        if (v && typeof v === 'object' && v.chip) { const c = chipC(v.chip); return { k: r[0], isChip: true, isText: false, v: v.chip, bg: c[0], fg: c[1], w: 600, size: '15px' }; }
+        return { k: r[0], isChip: false, isText: true, v: v, bg: '', fg: '', w: r[2] === 'big' ? 600 : 500, size: r[2] === 'big' ? '22px' : '15px' };
+      });
+      if (k === 'timeline') o.items = b.items.map((r, j, a) => {
+        const s = r[2];
+        return { t: r[0], s: r[1], hasLine: j < a.length - 1, lineC: s === 'done' ? '#0055A5' : '#D5DAE3',
+          dot: s === 'done' ? '#0055A5' : '#FFFFFF', ring: s === 'done' ? '2px solid #0055A5' : (s === 'now' ? '4px solid #0E7C86' : '2px solid #8792A6'),
+          w: s === 'now' ? 700 : 500, fg: s === 'next' ? '#5B6577' : '#14213D' };
+      });
+      if (k === 'docs') o.items = b.items.map((r) => ({ ext: r[0], n: r[1], m: r[2], a: r[3] }));
+      if (k === 'checklist') o.items = b.items.map((r, j) => {
+        const c = r[3] ? chipC(r[3]) : ['', ''];
+        return { t: r[0], s: r[1], done: !!r[2], line: j === 0 ? 'none' : '1px solid #EEF1F5', dot: r[2] ? '#1F7A55' : '#FFFFFF', ring: r[2] ? 'none' : '2px solid #8792A6', hasChip: !!r[3], chip: r[3] || '', cBg: c[0], cFg: c[1] };
+      });
+      if (k === 'tiles') {
+        const cur = tiles[id] !== undefined ? tiles[id] : (b.on || 0);
+        o.items = b.items.map((r, j) => ({ t: r[0], s: r[1], icon: r[2], on: j === cur, border: j === cur ? '2px solid #0055A5' : '1px solid #D5DAE3', bg: j === cur ? '#EEF4FB' : '#FFFFFF', pick: () => set({ tiles: Object.assign({}, tiles, { [id]: j }) }) }));
+      }
+      if (k === 'buttons') o.items = b.items.map((r) => {
+        const t = r[2];
+        return { l: r[0], go: go(r[1]), bg: t === 'primary' ? '#0055A5' : '#FFFFFF', fg: t === 'primary' ? '#FFFFFF' : (t === 'danger' ? '#C2273B' : '#0055A5'),
+          border: t === 'primary' ? 'none' : (t === 'danger' ? '1px solid #C2273B' : '1px solid #8792A6') };
+      });
+      if (k === 'text') o.items = b.items || [];
+      if (k === 'form') o.fields = b.fields.map((f) => {
+        const fid = id + '-' + f.id;
+        const isSeg = !!f.seg, isToggle = !!f.toggle, isUpload = !!f.upload, isSelect = !!f.select, isArea = !!f.area;
+        const on = tg[fid] !== undefined ? tg[fid] : !!f.on;
+        return { id: fid, label: f.label, v: f.file || f.v || '', ph: f.ph || '', type: f.type || 'text', ro: !!f.ro, bg: f.ro ? '#F5F7FA' : '#FFFFFF',
+          col: f.full ? '1 / -1' : 'auto', hasPre: !!f.pre, pre: f.pre || '', hint: f.hint || '', hasHint: !!f.hint, s: f.s || '',
+          isInput: !isSeg && !isToggle && !isUpload && !isSelect && !isArea, isSelect: isSelect, isArea: isArea, isSeg: isSeg, isToggle: isToggle, isUpload: isUpload,
+          opts: isSeg ? mkSeg(fid, f.seg, f.on || 0) : (f.opts || []),
+          on: on, trk: on ? '#0E7C86' : '#8792A6', knob: on ? '23px' : '3px', toggle: () => set({ tg: Object.assign({}, tg, { [fid]: !on }) }),
+          hasFile: !!f.file, noFile: !f.file, ext: f.ext || '' };
+      });
+      return o;
+    });
+
+    const h = scr.h;
+    const user = USERS[role];
+    return {
+      wide: !compact, compact: compact,
+      pad: compact ? '12px' : '20px', innerPad: compact ? '0' : '4px 4px 24px 0', headTop: compact ? '4px' : '8px', h1Size: compact ? '24px' : '30px',
+      menu: menu, user: user,
+      h: { pre: h.pre, accent: h.accent || '', sub: h.sub, hasBtn: !!h.btn, btn: h.btn || '', btnIcon: h.btnIcon || I.plus, btnHref: h.btnHref || '#action', btnGo: h.btnHref ? () => {} : (e) => { if (e && e.preventDefault) e.preventDefault(); } },
+      blocks: blocks
+    };
+  }
+}
+return Component; })();
+COMP.Quote=(()=>{ class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const set = (p) => this.setState(p);
+    const cp = this.props.compact;
+    const compact = cp === true || cp === 'true';
+    const pv = this.props.view || 'product';
+    const VIEW_STEP = { product: 0, type: 1, prequal: 2, prequalStop: 2, prequalRefer: 2, details: 3, plans: 4, addons: 5, holder: 6, preview: 7, agree: 8, agreeNo: 8, consent: 9, consentResent: 9, done: 10 };
+    const step = st.step !== undefined ? st.step : VIEW_STEP[pv];
+    const fmt = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const I = {
+      car: 'M5 16h14M6 16l1.5-5h9L18 16M5 16v3h3v-3M16 16v3h3v-3', plane: 'M10 14l-7 3 1-3 6-4V5a2 2 0 014 0v5l6 4 1 3-7-3v4l2 2H8l2-2z',
+      house: 'M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6', person: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 20c0-3.3 3.6-6 8-6s8 2.7 8 6',
+      building: 'M4 21V9l8-5 8 5v12M9 21v-6h6v6', home: 'M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6', plus: 'M12 5v14M5 12h14',
+      list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01', renew: 'M20 11a8 8 0 00-14.9-3M4 4v4h4M4 13a8 8 0 0014.9 3M20 20v-4h-4', chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+      print: 'M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z', pdf: 'M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8zM14 3v5h5M12 11v6M9 14l3 3 3-3', mail: 'M3 6h18v12H3zM3 7l9 6 9-6', form: 'M5 4h14v16H5zM9 9h6M9 13h6M9 17h3'
+    };
+    const menu = [['Home', I.home, 'Main.dc.html'], ['New quote', I.plus, '#quote', true], ['My requests', I.list, 'Main.dc.html'], ['Policies & renewals', I.renew, 'Main.dc.html'], ['Dashboard', I.chart, 'Main.dc.html']]
+      .map((m) => ({ label: m[0], icon: m[1], href: m[2], aria: m[3] ? 'page' : 'false', bg: m[3] ? '#0055A5' : 'transparent', fg: m[3] ? '#FFFFFF' : '#D6E5F5', w: m[3] ? 600 : 500 }));
+
+    const LABELS = ['Product', 'Policy type', 'Pre-qualification', 'Details', 'Plans', 'Add-ons', 'Policyholder', 'Preview', 'Agreement', 'Consent', 'Submitted'];
+    const goStep = (i) => () => set({ step: i });
+    const steps = LABELS.map((l, i) => {
+      const done = i < step, cur = i === step;
+      return { n: i + 1, label: l, done: done, showN: !done, hasLine: i < LABELS.length - 1, lineC: i < step ? '#0055A5' : '#D5DAE3',
+        ring: done || cur ? '2px solid #0055A5' : '1.5px solid #8792A6', bg: done ? '#0055A5' : '#FFFFFF', fg: cur ? '#0055A5' : '#5B6577',
+        w: cur ? 700 : 500, tc: cur || done ? '#14213D' : '#5B6577', aria: cur ? 'step' : 'false', go: goStep(i) };
+    });
+
+    const seg = (key, opts, def) => {
+      const cur = st[key] !== undefined ? st[key] : def;
+      return opts.map((l, j) => ({ l: l, on: j === cur, w: j === cur ? 600 : 500, bg: j === cur ? '#0055A5' : 'transparent', fg: j === cur ? '#FFFFFF' : '#14213D', pick: () => set({ [key]: j }) }));
+    };
+
+    const prodOn = st.prod !== undefined ? st.prod : 0;
+    const typeOn = st.ptype !== undefined ? st.ptype : 0;
+    const tileList = (list, on, key) => list.map((p, j) => ({ t: p[0], s: p[1], icon: p[2], on: j === on, border: j === on ? '2px solid #0055A5' : '1px solid #D5DAE3', bg: j === on ? '#EEF4FB' : '#FFFFFF', iBg: j === on ? '#0055A5' : '#EEF4FB', iFg: j === on ? '#FFFFFF' : '#0055A5', pick: () => set({ [key]: j }) }));
+    const products = step === 1
+      ? tileList([['Individual', 'A person insures their own vehicle. NIC required.', I.person], ['Corporate', 'A company insures its vehicle. Business registration required.', I.building]], typeOn, 'ptype')
+      : tileList([['Motor', 'Cars, vans, SUVs, motorcycles and three-wheelers', I.car], ['Travel', 'Single trips and annual multi-trip cover', I.plane], ['Dwelling House Fire', 'Homes and contents against fire and allied perils', I.house], ['Personal Accident', 'Death and disablement cover for individuals', I.person]], prodOn, 'prod');
+
+    const defAns = pv === 'prequalStop' ? [false, true, true, true, true] : (pv === 'prequalRefer' ? [true, true, true, false, true] : [true, true, true, true, true]);
+    const ans = st.ans || defAns;
+    const QS = [['The driver holds a valid driving licence', 'No stops the quote'], ['The vehicle is used only as stated, not for hire', 'No stops the quote'], ['The vehicle is 15 years old or less', 'No refers the quote'], ['All drivers are 25 or older', 'No refers the quote'], ['No claims in the last 3 years', 'No refers the quote']];
+    const stopIdx = [0, 1].filter((i) => !ans[i]);
+    const referIdx = [2, 3, 4].filter((i) => !ans[i]);
+    const isStop = step === 2 && stopIdx.length > 0;
+    const questions = QS.map((q, i) => {
+      const y = !!ans[i];
+      const setA = (v) => () => { const n = ans.slice(); n[i] = v; set({ ans: n }); };
+      const bad = !y;
+      return { n: i + 1, t: q[0], note: bad ? (i < 2 ? 'Answered No · quote stopped' : 'Answered No · will be referred') : q[1], noteC: bad ? (i < 2 ? '#C2273B' : '#8A5A00') : '#5B6577',
+        line: i === 0 ? 'none' : '1px solid #EEF1F5', yes: y, no: !y,
+        yBg: y ? '#0055A5' : 'transparent', yFg: y ? '#FFFFFF' : '#14213D', nBg: !y ? (i < 2 ? '#C2273B' : '#8A5A00') : 'transparent', nFg: !y ? '#FFFFFF' : '#14213D',
+        pickYes: setA(true), pickNo: setA(false) };
+    });
+
+    const F = (id, label, o) => Object.assign({ id: id, label: label, v: '', ph: '', type: 'text', col: 'auto', isInput: true, isSelect: false, isArea: false, isSeg: false, hasPre: false, pre: '', hasHint: false, hint: '', opts: [] }, o || {});
+    const usage = seg('usage', ['Private', 'Business'], 0);
+    let groups = [];
+    if (step === 3) groups = [{ hasTitle: false, title: '', fields: [
+      F('cat', 'Vehicle category', { isInput: false, isSelect: true, v: 'Motor car', opts: ['Motor car', 'Dual purpose (van / cab)', 'SUV / Jeep', 'Motorcycle', 'Three-wheeler', 'Lorry'] }),
+      F('make', 'Make', { v: 'Honda' }), F('model', 'Model', { v: 'Vezel Hybrid' }), F('year', 'Year of manufacture', { v: '2021', ph: 'YYYY' }),
+      F('val', 'Vehicle value', { v: '11,500,000.00', hasPre: true, pre: 'LKR', hasHint: true, hint: 'Market value today. Sum insured starts from this.' }),
+      F('age', 'Main driver age', { v: '34', type: 'number' }),
+      F('use', 'Usage', { isInput: false, isSeg: true, opts: usage, col: '1 / -1' })
+    ] }];
+    if (step === 6) groups = [
+      { hasTitle: true, title: 'Customer', fields: [F('cn', 'Full name', { v: 'Tharindu Silva', col: '1 / -1' }), F('nic', 'NIC', { v: '921543876V', hasHint: true, hint: '9 digits + V or X, or 12 digits' }), F('mob', 'Mobile', { v: '+94 76 118 2209', type: 'tel', hasHint: true, hint: 'The consent OTP goes to this number' }), F('em', 'Email (optional)', { v: 'tharindu.silva@example.com', type: 'email' }), F('addr', 'Address', { v: '15 Station Road, Dehiwala 10350', col: '1 / -1' })] },
+      { hasTitle: true, title: 'Vehicle', fields: [F('reg', 'Registration No', { v: 'CBL-8832' }), F('chs', 'Chassis No', { v: 'RU3-1204417' }), F('eng', 'Engine No', { v: 'LEB-7781203' })] },
+      { hasTitle: true, title: 'Finance', fields: [F('fr', 'Finance reference', { v: 'LF/C02/2026/00512', hasHint: true, hint: 'BOC Leasing facility number' }), F('fa', 'Facility amount', { v: '8,000,000.00', hasPre: true, pre: 'LKR' })] }
+    ];
+
+    const PLANS = ['Comprehensive', 'Third Party Fire & Theft', 'Third Party'];
+    const QUOTES = [
+      [['Insurer C', 284150, '11,500,000', 'LKR 40,000', ['Hybrid battery older than 8 years', 'Driving outside Sri Lanka'], true, 'Insurer C refers hybrids valued over LKR 10M to its underwriter.'], ['Insurer B', 296780, '11,500,000', 'LKR 25,000', ['Driving under the influence', 'Wear, tear and mechanical breakdown']], ['Insurer A', 318420, '11,500,000', 'LKR 30,000', ['Racing, rallies and speed tests', 'Unlicensed drivers']]],
+      [['Insurer C', 88900, '11,500,000', 'LKR 20,000', ['Accidental damage to own vehicle', 'Theft of accessories only']], ['Insurer B', 92300, '11,500,000', 'LKR 20,000', ['Accidental damage to own vehicle', 'Partial theft']], ['Insurer A', 98600, '11,500,000', 'LKR 15,000', ['Accidental damage to own vehicle', 'Fire from electrical fault']]],
+      [['Insurer A', 6950, 'Third-party liability', 'None', ['Any damage to own vehicle', 'Driver injury']], ['Insurer B', 6950, 'Third-party liability', 'None', ['Any damage to own vehicle', 'Driver injury']], ['Insurer C', 7200, 'Third-party liability', 'None', ['Any damage to own vehicle', 'Driver injury']]]
+    ];
+    const planTab = st.planTab !== undefined ? st.planTab : 0;
+    const sel = st.sel || { p: 0, i: 'Insurer B' };
+    const planTabs = PLANS.map((l, j) => ({ l: l, on: j === planTab, w: j === planTab ? 600 : 500, bg: j === planTab ? '#0055A5' : 'transparent', fg: j === planTab ? '#FFFFFF' : '#14213D', pick: () => set({ planTab: j }) }));
+    const quotes = QUOTES[planTab].map((q) => {
+      const on = sel.p === planTab && sel.i === q[0];
+      return { ins: q[0], plan: PLANS[planTab], prem: 'LKR ' + fmt(q[1]), si: q[2] === 'Third-party liability' ? q[2] : 'LKR ' + q[2], ex: q[3], excl: q[4], refer: !!q[5], referWhy: q[6] || '',
+        on: on, border: on ? '2px solid #0055A5' : '1px solid #D5DAE3', bg: on ? '#EEF4FB' : '#FFFFFF', btn: on ? 'Selected' : 'Select this plan',
+        btnBg: on ? '#0055A5' : '#FFFFFF', btnFg: on ? '#FFFFFF' : '#0055A5', btnBorder: on ? 'none' : '1px solid #8792A6', pick: () => set({ sel: { p: planTab, i: q[0] } }) };
+    });
+    const chosen = QUOTES[sel.p].filter((q) => q[0] === sel.i)[0];
+    const base = chosen[1];
+
+    const ADD = [['SRCC', 'Strikes, riots and civil commotion · up to sum insured', 11500], ['Terrorism', 'Up to sum insured', 9200], ['Flood', 'Natural perils incl. flood · up to sum insured · excess LKR 25,000', 17250], ['Personal Accident', 'Driver and passengers · LKR 500,000 per seat', 1200], ['Windscreen', 'Up to LKR 150,000 · no excess', 2500], ['Towing', 'Up to LKR 25,000 per event', 900]];
+    const addOn = st.addOn || (pv === 'details' || pv === 'plans' ? [false, false, false, false, false, false] : [true, true, false, false, false, false]);
+    const addons = ADD.map((a, j) => {
+      const on = !!addOn[j];
+      return { t: a[0], s: a[1], price: '+ LKR ' + fmt(a[2]), on: on, trk: on ? '#0E7C86' : '#8792A6', knob: on ? '23px' : '3px', border: on ? '1.5px solid #0E7C86' : '1px solid #D5DAE3', bg: on ? '#E6F4F5' : '#FFFFFF',
+        toggle: () => { const n = addOn.slice(); n[j] = !on; set({ addOn: n }); } };
+    });
+    const addTotal = ADD.reduce((s, a, j) => s + (addOn[j] ? a[2] : 0), 0);
+    const total = base + addTotal;
+    const sumLines = ADD.filter((a, j) => addOn[j]).map((a) => ({ t: a[0], v: '+ ' + fmt(a[2]) }));
+
+    const previewSections = [
+      ['Product', 0, [['Product', 'Motor'], ['Policy type', 'Individual']]],
+      ['Pre-qualification', 2, [['Answers', 'All five answered Yes'], ['Outcome', 'Continue, no referral']]],
+      ['Vehicle', 3, [['Vehicle', 'Honda Vezel Hybrid 2021'], ['Value', 'LKR 11,500,000.00'], ['Usage', 'Private'], ['Registration', 'CBL-8832']]],
+      ['Plan and add-ons', 4, [['Insurer and plan', sel.i + ' · ' + PLANS[sel.p]], ['Plan premium', 'LKR ' + fmt(base)], ['Add-ons', sumLines.length ? sumLines.map((l) => l.t).join(', ') : 'None'], ['Total a year', 'LKR ' + fmt(total)]]],
+      ['Policyholder', 6, [['Customer', 'Tharindu Silva'], ['NIC', '921543876V'], ['Mobile', '+94 76 118 2209'], ['Finance ref', 'LF/C02/2026/00512']]]
+    ].map((g) => ({ title: g[0], edit: goStep(g[1]), rows: g[2].map((r) => ({ k: r[0], v: r[1] })) }));
+
+    const agreeNo = st.agree !== undefined ? st.agree === 'no' : pv === 'agreeNo';
+    const isResent = step === 9 && (pv === 'consentResent') && st.step === undefined;
+    const dv = st.digits || (isResent ? ['', '', '', '', '', ''] : ['4', '8', '1', '', '', '']);
+    const digits = dv.map((v, i) => ({ label: 'Digit ' + (i + 1), v: v, border: (i === dv.indexOf('')) ? '2px solid #0055A5' : '1px solid #8792A6',
+      onC: (e) => { const n = dv.slice(); n[i] = e.target.value.slice(-1); set({ digits: n }); } }));
+
+    const T = [
+      ['Choose a product', 'What does the customer want to insure?'],
+      ['Policy type', 'Who is the policyholder?'],
+      ['Pre-qualification', 'Ask the customer these five questions. Some answers stop or refer the quote.'],
+      ['Pre-quote details', 'Enough to price the vehicle. Full details come later.'],
+      ['Plans and premium', 'Quotes from each insurer for Honda Vezel Hybrid 2021, sum insured LKR 11,500,000.'],
+      ['Add-on covers', 'Optional extra cover. The premium updates as you switch them on.'],
+      ['Policyholder details', 'Needed for the proposal form and the policy.'],
+      ['Preview', 'Check everything with the customer before asking for agreement.'],
+      ['Customer agreement', 'Record whether the customer accepts the quotation.'],
+      ['Customer consent', 'The customer confirms with a one-time code sent to their mobile.'],
+      ['Request submitted', 'Consent verified on 8 Dec 2026 at 10:43.']
+    ];
+    const NEXT = ['Continue', 'Continue', isStop ? 'Quote stopped' : 'Continue', 'Get quotes', 'Continue with ' + sel.i, 'Continue', 'Preview', 'Continue', agreeNo ? 'Send to underwriter' : 'Continue', 'Verify and submit', ''];
+    const nextDisabled = isStop;
+    return {
+      wide: !compact, compact: compact, pad: compact ? '12px' : '20px', innerPad: compact ? '0' : '4px 4px 24px 0', headTop: compact ? '4px' : '8px', h1Size: compact ? '24px' : '30px',
+      cardPad: compact ? '18px' : '28px', footPad: compact ? '18px' : '28px',
+      menu: menu,
+      subtitle: step <= 3 ? 'Motor · draft started 8 Dec 2026, 10:12' : 'Motor · Tharindu Silva · Honda Vezel Hybrid 2021',
+      steps: steps, stepN: step + 1, stepLabel: LABELS[step], nextLabel: LABELS[Math.min(step + 1, 10)], pct: Math.round((step + 1) / 11 * 100) + '%',
+      title: T[step][0], lede: T[step][1],
+      isProduct: step === 0 || step === 1, products: products,
+      isPrequal: step === 2, questions: questions, showStop: isStop, showRefer: step === 2 && !isStop && referIdx.length > 0,
+      stopText: stopIdx.length ? '"' + QS[stopIdx[0]][0] + '" was answered No.' : '', referText: referIdx.length ? '"' + QS[referIdx[0]][0] + '" was answered No.' : '',
+      isFields: step === 3 || step === 6, groups: groups,
+      isPlans: step === 4, planTabs: planTabs, quotes: quotes,
+      isAddons: step === 5, addons: addons,
+      isPreview: step === 7, previewSections: previewSections, previewActions: [{ l: 'Print', icon: I.print }, { l: 'Save PDF', icon: I.pdf }, { l: 'Email quotation', icon: I.mail }, { l: 'Generate proposal form', icon: I.form }],
+      isAgree: step === 8, agreeYes: !agreeNo, agreeNo: agreeNo, aYBg: !agreeNo ? '#0055A5' : 'transparent', aYFg: !agreeNo ? '#FFFFFF' : '#14213D', aNBg: agreeNo ? '#8A5A00' : 'transparent', aNFg: agreeNo ? '#FFFFFF' : '#14213D',
+      pickAgreeYes: () => set({ agree: 'yes' }), pickAgreeNo: () => set({ agree: 'no' }),
+      isConsent: step === 9, isResent: isResent, digits: digits,
+      isDone: step === 10,
+      showSummary: step >= 4 && step <= 9, sumPos: compact ? 'static' : 'sticky',
+      sum: { ins: sel.i, plan: PLANS[sel.p], base: fmt(base), lines: sumLines },
+      totalTxt: fmt(total),
+      hasFooter: step < 10, backVis: step === 0 ? 'hidden' : 'visible',
+      back: () => set({ step: Math.max(0, step - 1) }),
+      next: nextDisabled ? () => {} : () => set({ step: Math.min(10, step + 1) }),
+      nextText: NEXT[step], nextDisabled: nextDisabled, nextBg: nextDisabled ? '#D5DAE3' : '#0055A5', nextFg: nextDisabled ? '#5B6577' : '#FFFFFF',
+      hasSkip: step === 5, skip: () => set({ step: 6, addOn: [false, false, false, false, false, false] })
+    };
+  }
+}
+return Component; })();
+
+/* Viewer */
+const SCREENS=[{"id": "Main", "base": "Main", "props": {"screen": "p-home"}, "title": "Workspace (start at Partner home)", "group": "Prototypes", "w": 1440}, {"id": "Quote", "base": "Quote", "props": {"view": "product"}, "title": "Quick quote wizard (full flow)", "group": "Prototypes", "w": 1440}, {"id": "Sh01-Partner", "base": "Main", "props": {"screen": "s-partner"}, "title": "1 · Shell · Partner", "group": "Shared 1–3", "w": 1440}, {"id": "Sh01-Insurer", "base": "Main", "props": {"screen": "s-insurer"}, "title": "1 · Shell · Insurer", "group": "Shared 1–3", "w": 1440}, {"id": "Sh01-ASIB", "base": "Main", "props": {"screen": "s-asib"}, "title": "1 · Shell · ASIB", "group": "Shared 1–3", "w": 1440}, {"id": "Sh02-Request-Partner", "base": "Main", "props": {"screen": "d-request-partner"}, "title": "2 · Request detail · Partner", "group": "Shared 1–3", "w": 1440}, {"id": "Sh02-Request-Insurer", "base": "Main", "props": {"screen": "d-request-insurer"}, "title": "2 · Request detail · Insurer (own quote only)", "group": "Shared 1–3", "w": 1440}, {"id": "Sh02-Request-ASIB", "base": "Main", "props": {"screen": "d-request-asib"}, "title": "2 · Request detail · ASIB", "group": "Shared 1–3", "w": 1440}, {"id": "Sh03-Policy", "base": "Main", "props": {"screen": "d-policy"}, "title": "3 · Policy detail", "group": "Shared 1–3", "w": 1440}, {"id": "Q04-Product", "base": "Quote", "props": {"view": "product"}, "title": "4 · Product", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q05-Type", "base": "Quote", "props": {"view": "type"}, "title": "5 · Individual or corporate", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q06-Prequal", "base": "Quote", "props": {"view": "prequal"}, "title": "6 · Pre-qualification", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q06b-Stopped", "base": "Quote", "props": {"view": "prequalStop"}, "title": "6 · Quote stopped", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q06c-Referred", "base": "Quote", "props": {"view": "prequalRefer"}, "title": "6 · Will be referred", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q07-Details", "base": "Quote", "props": {"view": "details"}, "title": "7 · Pre-quote details", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q08-Plans", "base": "Quote", "props": {"view": "plans"}, "title": "8 · Plans and premium", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q09-Addons", "base": "Quote", "props": {"view": "addons"}, "title": "9 · Add-ons", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q10-Holder", "base": "Quote", "props": {"view": "holder"}, "title": "10 · Policyholder details", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q11-Preview", "base": "Quote", "props": {"view": "preview"}, "title": "11 · Preview", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q12-Agree", "base": "Quote", "props": {"view": "agree"}, "title": "12 · Customer agrees", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q12b-Disagree", "base": "Quote", "props": {"view": "agreeNo"}, "title": "12 · Customer says No → underwriter", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q13-Consent", "base": "Quote", "props": {"view": "consent"}, "title": "13 · Consent OTP", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q13b-Resent", "base": "Quote", "props": {"view": "consentResent"}, "title": "13 · New OTP after 3 wrong attempts", "group": "Quick quote 4–14", "w": 1440}, {"id": "Q14-Submitted", "base": "Quote", "props": {"view": "done"}, "title": "14 · Submitted", "group": "Quick quote 4–14", "w": 1440}, {"id": "P15-Home", "base": "Main", "props": {"screen": "p-home"}, "title": "15 · Partner home", "group": "Partner 15–18", "w": 1440}, {"id": "P16-Requests", "base": "Main", "props": {"screen": "p-requests"}, "title": "16 · My requests", "group": "Partner 15–18", "w": 1440}, {"id": "P17-Policies", "base": "Main", "props": {"screen": "p-policies"}, "title": "17 · Policies & renewals", "group": "Partner 15–18", "w": 1440}, {"id": "P18-Dashboard", "base": "Main", "props": {"screen": "p-dashboard"}, "title": "18 · Dashboard", "group": "Partner 15–18", "w": 1440}, {"id": "I19-Home", "base": "Main", "props": {"screen": "i-home"}, "title": "19 · Insurer home", "group": "Insurer 19–23", "w": 1440}, {"id": "I20-Referral", "base": "Main", "props": {"screen": "i-referral"}, "title": "20 · Referral review", "group": "Insurer 19–23", "w": 1440}, {"id": "I21-Binding-Queue", "base": "Main", "props": {"screen": "i-binding"}, "title": "21 · Binding queue", "group": "Insurer 19–23", "w": 1440}, {"id": "I21b-Binding-Approve", "base": "Main", "props": {"screen": "i-binding-approve"}, "title": "21 · Binding approval", "group": "Insurer 19–23", "w": 1440}, {"id": "I22-Upload", "base": "Main", "props": {"screen": "i-upload"}, "title": "22 · Policy upload", "group": "Insurer 19–23", "w": 1440}, {"id": "I23-Policies", "base": "Main", "props": {"screen": "i-policies"}, "title": "23 · My policies", "group": "Insurer 19–23", "w": 1440}, {"id": "A24-Overview", "base": "Main", "props": {"screen": "a-overview"}, "title": "24 · ASIB overview", "group": "ASIB operations 24–33", "w": 1440}, {"id": "A25-Queue", "base": "Main", "props": {"screen": "a-queue"}, "title": "25 · Work queue", "group": "ASIB operations 24–33", "w": 1440}, {"id": "A26-Exceptions", "base": "Main", "props": {"screen": "a-exceptions"}, "title": "26 · Exception queue", "group": "ASIB operations 24–33", "w": 1440}, {"id": "A27-Desk-New", "base": "Main", "props": {"screen": "a-desk-new"}, "title": "27 · Desk submission", "group": "ASIB operations 24–33", "w": 1440}, {"id": "A28-Desk-Case", "base": "Main", "props": {"screen": "a-desk-case"}, "title": "28 · Desk case", "group": "ASIB operations 24–33", "w": 1440}, {"id": "A29-Customers", "base": "Main", "props": {"screen": "a-customers"}, "title": "29 · Customers & risks", "group": "ASIB operations 24–33", "w": 1440}, {"id": "A29b-Customer", "base": "Main", "props": {"screen": "a-customer"}, "title": "29 · Customer detail", "group": "ASIB operations 24–33", "w": 1440}, {"id": "A30-Policies", "base": "Main", "props": {"screen": "a-policies"}, "title": "30 · Policies & renewals", "group": "ASIB operations 24–33", "w": 1440}, {"id": "A31-Payments", "base": "Main", "props": {"screen": "a-payments"}, "title": "31 · Payment status", "group": "ASIB operations 24–33", "w": 1440}, {"id": "A32-Claims", "base": "Main", "props": {"screen": "a-claims"}, "title": "32 · Claims", "group": "ASIB operations 24–33", "w": 1440}, {"id": "A32b-Claim", "base": "Main", "props": {"screen": "a-claim"}, "title": "32 · Claim detail", "group": "ASIB operations 24–33", "w": 1440}, {"id": "A33-Reports", "base": "Main", "props": {"screen": "a-reports"}, "title": "33 · Reports & MIS", "group": "ASIB operations 24–33", "w": 1440}, {"id": "A34-Users", "base": "Main", "props": {"screen": "a-users"}, "title": "34 · Users", "group": "ASIB admin 34–38", "w": 1440}, {"id": "A34b-User-Edit", "base": "Main", "props": {"screen": "a-user-edit"}, "title": "34 · Add / edit user", "group": "ASIB admin 34–38", "w": 1440}, {"id": "A35-Partners", "base": "Main", "props": {"screen": "a-partners"}, "title": "35 · Partners & insurers", "group": "ASIB admin 34–38", "w": 1440}, {"id": "A36-Plans", "base": "Main", "props": {"screen": "a-plans"}, "title": "36 · Plans, add-ons & questions", "group": "ASIB admin 34–38", "w": 1440}, {"id": "A37-Pricing", "base": "Main", "props": {"screen": "a-pricing"}, "title": "37 · Pricing versions", "group": "ASIB admin 34–38", "w": 1440}, {"id": "A38-Audit", "base": "Main", "props": {"screen": "a-audit"}, "title": "38 · Audit log", "group": "ASIB admin 34–38", "w": 1440}, {"id": "M15-Home", "base": "Main", "props": {"screen": "p-home", "compact": "true"}, "title": "Mobile · Partner home", "group": "Mobile", "w": 390}, {"id": "M08-Plans", "base": "Quote", "props": {"view": "plans", "compact": "true"}, "title": "Mobile · 8 Plans and premium", "group": "Mobile", "w": 390}, {"id": "M09-Addons", "base": "Quote", "props": {"view": "addons", "compact": "true"}, "title": "Mobile · 9 Add-ons", "group": "Mobile", "w": 390}, {"id": "M13-Consent", "base": "Quote", "props": {"view": "consent", "compact": "true"}, "title": "Mobile · 13 Consent OTP", "group": "Mobile", "w": 390}];
+const idx=document.getElementById('index'),frame=document.getElementById('frame'),stage=document.getElementById('stage');
+let cur=0,inst=null;
+function buildIndex(){
+ idx.innerHTML='<h1>Insurance Brokers Gateway</h1><p class="lead">Every screen from the design. Each one works: click the sidebar, chips, toggles and wizard buttons.</p><input class="search" type="search" placeholder="Find a screen" aria-label="Find a screen">';
+ let g=null;
+ SCREENS.forEach((s,i)=>{if(s.group!==g){g=s.group;const h=document.createElement('h2');h.textContent=g;h.dataset.g=g;idx.appendChild(h);}
+  const b=document.createElement('button');b.type='button';b.textContent=s.title;b.dataset.i=i;b.dataset.g=g;b.onclick=()=>show(i);idx.appendChild(b);});
+ idx.querySelector('.search').oninput=e=>{const q=e.target.value.toLowerCase();const vis={};
+  idx.querySelectorAll('button').forEach(b=>{const on=b.textContent.toLowerCase().includes(q)||b.dataset.g.toLowerCase().includes(q);b.style.display=on?'':'none';if(on)vis[b.dataset.g]=1;});
+  idx.querySelectorAll('h2').forEach(h=>h.style.display=vis[h.dataset.g]?'':'none');};
+}
+function fit(){const s=SCREENS[cur];const avail=stage.clientWidth-48;const z=Math.min(1,avail/(s.w+(s.w<400?16:0)));frame.style.zoom=z;}
+function show(i,extra){
+ cur=(i+SCREENS.length)%SCREENS.length;const s=SCREENS[cur];
+ idx.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(+b.dataset.i===cur)));
+ document.getElementById('bt').textContent=s.title;document.getElementById('bg').textContent=s.group+' · '+(s.w<400?'390 px mobile':'1440 px desktop');
+ frame.className=s.w<400?'phone':'';frame.style.width=(s.w+(s.w<400?16:0))+'px';
+ const host=document.createElement('div');frame.replaceChildren(host);
+ inst=new COMP[s.base](Object.assign({},s.props,extra||{}),host,s.base);inst._render();
+ stage.scrollTop=0;fit();
+ history.replaceState(null,'','#'+s.id);
+ const btn=idx.querySelector('button[data-i="'+cur+'"]');if(btn)btn.scrollIntoView({block:'nearest'});
+}
+frame.addEventListener('click',e=>{
+ const a=e.target.closest('a');if(!a)return;const h=a.getAttribute('href')||'';
+ if(h.endsWith('.dc.html')){e.preventDefault();const id=h.replace('.dc.html','');const i=SCREENS.findIndex(s=>s.id===id);
+   if(id==='Main'){show(SCREENS.findIndex(s=>s.id==='Main'),{screen:'p-requests'});}else if(i>=0)show(i);}
+ else if(h.startsWith('#')||h==='')e.preventDefault();
+});
+document.getElementById('prev').onclick=()=>show(cur-1);
+document.getElementById('next').onclick=()=>show(cur+1);
+document.getElementById('reset').onclick=()=>show(cur);
+window.addEventListener('resize',fit);
+buildIndex();
+const start=SCREENS.findIndex(s=>'#'+s.id===location.hash);
+show(start>=0?start:0);
+</script>
+</body>
+</html>
