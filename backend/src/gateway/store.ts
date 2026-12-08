@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import type { InsurerConfig } from './insurers/adapter.js';
+import { normalizeUsage } from './pricing/motorRating.js';
 import { filterAudit, filterPolicies, filterRequests, inScope, policyOwner, requestOwner, type RowFilter } from './filters.js';
 import type { AuditEntry, GatewayRequest, Policy, PricingVersion, Scope } from './types.js';
 
@@ -21,7 +22,8 @@ export interface StoredQuote {
 export type InsurerSettingsPatch = Partial<Pick<InsurerConfig, 'name' | 'active' | 'pricingMethod' | 'bindingMethod' | 'contactEmail' | 'quoteApiUrl' | 'acceptReferrals' | 'referralHours'>>;
 
 export type GatewayWorkflow = 'WF-01' | 'WF-03' | 'WF-04';
-export type TaskAction = 'DONE' | 'APPROVED' | 'REJECTED';
+/** Every gateway task is completed with DONE; Input tasks carry their result in a card field (e.g. f_bindingResult). */
+export type TaskAction = 'DONE';
 
 /** A WorkHub24 task the backend completes: the card's fields are written first, then the task. */
 export interface TaskCompletion {
@@ -94,6 +96,8 @@ export class MemoryGatewayStore implements GatewayStore {
     if (file && existsSync(file)) {
       try {
         this.state = { ...this.state, ...(JSON.parse(readFileSync(file, 'utf8')) as Partial<MemoryState>) };
+        // Requests saved before round 2 have usage "Business": read as Hiring.
+        for (const r of this.state.requests) r.vehicle.usage = normalizeUsage(r.vehicle.usage) ?? 'Private';
       } catch {
         console.warn('Gateway mock store file could not be read; starting empty.');
       }

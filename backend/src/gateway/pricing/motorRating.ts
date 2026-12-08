@@ -4,7 +4,19 @@ export type RatingCategory = 'Private Car' | 'Dual Purpose / Van' | 'Motorcycle'
 export type PlanCode = 'COMP' | 'TPFT' | 'TP';
 export type AddOnCode = 'SRCC' | 'TERR' | 'FLOOD' | 'PA' | 'WIND' | 'TOW';
 export type PolicyType = 'Individual' | 'Corporate';
-export type Usage = 'Private' | 'Business';
+export type Usage = 'Private' | 'Hiring' | 'Rent';
+
+export const USAGES: Usage[] = ['Private', 'Hiring', 'Rent'];
+
+/** Stored usage to the current values: requests saved before round 2 said "Business" (now Hiring). */
+export function normalizeUsage(value: unknown): Usage | undefined {
+  if (value === 'Private' || value === 'Hiring' || value === 'Rent') return value;
+  if (value === 'Business') return 'Hiring';
+  return undefined;
+}
+
+/** The workbook contract has two usages: Hiring and Rent are both rated as Commercial. */
+export const workbookUsage = (usage: Usage): 'Private' | 'Commercial' => (usage === 'Private' ? 'Private' : 'Commercial');
 
 export const PLAN_NAMES: Record<PlanCode, string> = {
   COMP: 'Comprehensive',
@@ -13,15 +25,18 @@ export const PLAN_NAMES: Record<PlanCode, string> = {
 };
 
 export const ADD_ON_NAMES: Record<AddOnCode, string> = {
-  SRCC: 'SRCC',
+  SRCC: 'Riot / SRCC',
   TERR: 'Terrorism',
   FLOOD: 'Flood',
   PA: 'Personal Accident',
   WIND: 'Windscreen',
-  TOW: 'Towing'
+  TOW: 'Towing charges'
 };
 
 export const ADD_ON_CODES = Object.keys(ADD_ON_NAMES) as AddOnCode[];
+
+/** Add-ons offered in the quote wizard (Windscreen stays rateable for stored quotes but is no longer offered). */
+export const OFFERED_ADD_ONS: AddOnCode[] = ['SRCC', 'TERR', 'FLOOD', 'PA', 'TOW'];
 
 export interface RatingInput {
   category: RatingCategory;

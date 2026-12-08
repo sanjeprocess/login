@@ -1,14 +1,25 @@
 import type { QuoteBreakdown } from './insurers/adapter.js';
 import type { AddOnCode, PlanCode, PolicyType, Usage } from './pricing/motorRating.js';
 
-/** WF-01 status values (the card's status field). "Quoting" is a priced quote not yet submitted. */
-export type RequestStatus = 'Quoting' | 'Awaiting consent' | 'Referred' | 'Binding' | 'Policy issued' | 'Declined' | 'Expired';
+/**
+ * WF-01 status values (the card's status field). "Quoting" is a priced quote not yet submitted.
+ * After binding approval the cover note is issued (Documents pending); once ASIB has the vehicle
+ * photos, valuation report and signed proposal the request waits for the insurer (Awaiting policy).
+ */
+export type RequestStatus =
+  | 'Quoting' | 'Awaiting consent' | 'Referred' | 'Binding' | 'Documents pending' | 'Awaiting policy'
+  | 'Policy issued' | 'Declined' | 'Expired';
+
+export const REQUEST_STATUSES: RequestStatus[] = ['Quoting', 'Awaiting consent', 'Referred', 'Binding', 'Documents pending', 'Awaiting policy', 'Policy issued', 'Declined', 'Expired'];
+
+/** Statuses a policy is still pending in (management dashboard). */
+export const PENDING_STATUSES: RequestStatus[] = ['Awaiting consent', 'Referred', 'Binding', 'Documents pending', 'Awaiting policy'];
 
 export type GatewayRole = 'finance' | 'insurer' | 'asib';
 
 /** Who may see what: partners their organisation and branch, insurers their own insurer_code, ASIB everything. */
 export type Scope =
-  | { kind: 'partner'; partnerCode: string; branch: string }
+  | { kind: 'partner'; partnerCode: string; branch: string; /** Partner management ("All branches"): every branch of the partner. */ allBranches?: boolean }
   | { kind: 'insurer'; insurerCode: string }
   | { kind: 'asib' };
 
@@ -16,6 +27,8 @@ export interface Actor {
   userCode: string;
   name: string;
   role: GatewayRole;
+  /** Finance users: EPF number from the finance users view. */
+  epfNo?: string;
 }
 
 export interface QuoteRequestInput {
@@ -94,6 +107,29 @@ export interface Consent {
   result?: 'Verified' | 'Failed';
 }
 
+/** The system-generated cover note (one-page PDF, issued when the insurer approves binding). */
+export interface CoverNote {
+  /** CN-<requestNo> */
+  no: string;
+  /** Signed backend download URL (never a WorkHub24 file). */
+  url: string;
+  at: string;
+}
+
+export type DocState = 'Pending' | 'Received';
+export type DocumentKey = 'photos' | 'valuation' | 'proposal';
+export const DOCUMENT_KEYS: DocumentKey[] = ['photos', 'valuation', 'proposal'];
+export const DOCUMENT_LABELS: Record<DocumentKey, string> = { photos: 'Vehicle photos', valuation: 'Valuation report', proposal: 'Signed proposal' };
+
+/** Documents the cover note is subject to; ASIB collects them from the customer (WhatsApp or email). */
+export interface DocumentsStatus {
+  photos: DocState;
+  valuation: DocState;
+  proposal: DocState;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 export interface Binding {
   decision: 'Approved' | 'Rejected';
   coverStart: string;
@@ -114,7 +150,7 @@ export interface GatewayRequest {
   referralCardId?: string;
   createdAt: string;
   updatedAt: string;
-  createdBy: { userCode: string; name: string };
+  createdBy: { userCode: string; name: string; epfNo?: string };
   partnerCode: string;
   partnerName: string;
   branch: string;
@@ -138,6 +174,8 @@ export interface GatewayRequest {
   referral?: Referral;
   consent: Consent;
   binding?: Binding;
+  coverNote?: CoverNote;
+  documentsStatus?: DocumentsStatus;
   policyNo?: string;
   timeline: TimelineEvent[];
   documents: StoredDocument[];

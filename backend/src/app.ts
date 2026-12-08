@@ -84,6 +84,12 @@ export function createApp({
   app.use('/api/auth', createLoginRoutes(resolvedClient, resolvedWf02Results));
   // Gateway v2 (Partner, Insurer and ASIB workspaces).
   app.locals.gateway = resolvedGateway;
+  // ASIB overview "Branches": distinct active partner branches in the finance users view.
+  resolvedGateway.useFinanceUsers(async () => (await resolvedClient.queryDatastore('ds_finance_user', {})).map((row) => ({
+    partnerCode: String(row.partnerCode ?? ''),
+    branch: String(row.branch ?? ''),
+    active: row.active === 'Yes'
+  })));
   app.use('/api', createGatewayRoutes(resolvedGateway, uploadDirectory, config.BACKEND_PUBLIC_URL));
   // The earlier WF-01 webform screens (email links), kept under /api/legacy.
   app.use('/api/legacy', createRequestsRoutes(resolvedClient));

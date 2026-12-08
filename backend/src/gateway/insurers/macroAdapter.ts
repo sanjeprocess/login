@@ -19,6 +19,7 @@ export class MacroAdapter implements InsurerAdapter {
       planName: PLAN_NAMES[input.plan],
       sumInsured: input.plan === 'TP' ? null : input.vehicleValue,
       excess: this.insurer.excess[input.plan] ?? 0,
+      coverage: this.insurer.coverage?.[input.plan] ?? [],
       exclusions: this.insurer.exclusions[input.plan] ?? [],
       pricingVersion: result.pricingVersion,
       pricingMethod: 'Macro'

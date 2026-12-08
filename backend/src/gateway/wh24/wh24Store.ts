@@ -1,8 +1,8 @@
 import { ApiError } from '../../errors.js';
 import { filterAudit, filterPolicies, filterRequests, type RowFilter } from '../filters.js';
-import { ADD_ON_NAMES, PLAN_NAMES, type AddOnCode, type PlanCode, type PolicyType, type Usage } from '../pricing/motorRating.js';
+import { ADD_ON_NAMES, normalizeUsage, PLAN_NAMES, type AddOnCode, type PlanCode, type PolicyType } from '../pricing/motorRating.js';
 import type { GatewayStore, InsurerSettingsPatch, StoredQuote, TaskCompletion } from '../store.js';
-import type { AuditEntry, GatewayRequest, Policy, PricingVersion, Scope } from '../types.js';
+import type { AuditEntry, CoverNote, DocState, DocumentsStatus, GatewayRequest, Policy, PricingVersion, Scope } from '../types.js';
 import type { QuoteBreakdown } from '../insurers/adapter.js';
 import { mapFields, placeholdersLeft, type GatewayWh24Config } from './gatewayConfig.js';
 import { ViewRepository } from './repository.js';
@@ -29,7 +29,7 @@ function compactJson(label: string, value: unknown): string {
 }
 
 function compactQuote(quote: QuoteBreakdown) {
-  const { insurerCode: _insurerCode, insurerName: _insurerName, planName: _planName, exclusions: _exclusions, addOnPrices: _addOnPrices, addOns, ...details } = quote;
+  const { insurerCode: _insurerCode, insurerName: _insurerName, planName: _planName, exclusions: _exclusions, coverage: _coverage, addOnPrices: _addOnPrices, addOns, ...details } = quote;
   return {
     ...details,
     addOns: (addOns ?? []).map(({ code, amount, withTaxes }) => ({ code, amount, withTaxes }))
@@ -80,11 +80,11 @@ const number = (v: unknown, fallback = 0) => {
 };
 const isPlanCode = (v: unknown): v is PlanCode => v === 'COMP' || v === 'TPFT' || v === 'TP';
 const isPolicyType = (v: unknown): v is PolicyType => v === 'Individual' || v === 'Corporate';
-const isUsage = (v: unknown): v is Usage => v === 'Private' || v === 'Business';
-const isRequestStatus = (v: unknown): v is GatewayRequest['status'] =>
-  v === 'Quoting' || v === 'Awaiting consent' || v === 'Referred' || v === 'Binding' || v === 'Policy issued' || v === 'Declined' || v === 'Expired';
+const PERSISTED_STATUSES = ['Awaiting consent', 'Referred', 'Binding', 'Documents pending', 'Awaiting policy', 'Policy issued', 'Declined', 'Expired'] as const;
 const isPersistedRequestStatus = (v: unknown): v is Exclude<GatewayRequest['status'], 'Quoting'> =>
-  v === 'Awaiting consent' || v === 'Referred' || v === 'Binding' || v === 'Policy issued' || v === 'Declined' || v === 'Expired';
+  (PERSISTED_STATUSES as readonly unknown[]).includes(v);
+const isRequestStatus = (v: unknown): v is GatewayRequest['status'] => v === 'Quoting' || isPersistedRequestStatus(v);
+const docState = (v: unknown): DocState | undefined => (v === 'Received' || v === 'Pending' ? v : undefined);
 const isVersionStatus = (v: unknown): v is PricingVersion['status'] =>
   v === 'Testing' || v === 'Failed' || v === 'Live' || v === 'Rejected' || v === 'Retired';
 const isPaymentStatus = (v: unknown): v is Policy['paymentStatus'] =>
@@ -191,8 +191,20 @@ export class Wh24GatewayStore implements GatewayStore {
       d_quoteRecordId: r.quoteRecordId,
       d_referralReasons: r.referral?.reasons.join('; ') ?? '',
       e_agreement: r.agreement,
-      e_disagreement: r.referral?.disagreement ?? ''
+      e_disagreement: r.referral?.disagreement ?? '',
+      a_createdByEpf: r.createdBy.epfNo ?? '',
+      ...this.coverNoteCardFields(r)
     });
+  }
+
+  /** Round 2 card fields: the cover note (g_coverNote*) and the document checklist (g_doc*), once they exist. */
+  private coverNoteCardFields(r: GatewayRequest): Record<string, unknown> {
+    return {
+      ...(r.coverNote ? { g_coverNoteNo: r.coverNote.no, g_coverNoteUrl: r.coverNote.url, g_coverNoteAt: r.coverNote.at } : {}),
+      ...(r.documentsStatus
+        ? { g_docPhotos: r.documentsStatus.photos, g_docValuation: r.documentsStatus.valuation, g_docProposal: r.documentsStatus.proposal, g_docsUpdatedBy: r.documentsStatus.updatedBy ?? '' }
+        : {})
+    };
   }
 
   private requestFields(r: GatewayRequest): Record<string, unknown> {
@@ -211,6 +223,11 @@ export class Wh24GatewayStore implements GatewayStore {
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
       referralCardId: r.referralCardId ?? '',
+      coverNoteNo: r.coverNote?.no ?? '',
+      coverNoteAt: r.coverNote?.at ?? '',
+      docPhotos: r.documentsStatus?.photos ?? '',
+      docValuation: r.documentsStatus?.valuation ?? '',
+      docProposal: r.documentsStatus?.proposal ?? '',
       requestJson: compactJson('ds_request requestJson', compactRequest(r))
     });
   }
@@ -292,6 +309,7 @@ export class Wh24GatewayStore implements GatewayStore {
       pricingVersion: stored?.pricingVersion ?? '',
       sumInsured: plan === 'TP' ? null : sumInsuredValue || null,
       excess: number(stored?.excess),
+      coverage: Array.isArray(stored?.coverage) ? stored.coverage : [],
       exclusions: Array.isArray(stored?.exclusions) ? stored.exclusions : [],
       pricingMethod: stored?.pricingMethod ?? 'Macro'
     };
@@ -365,6 +383,25 @@ export class Wh24GatewayStore implements GatewayStore {
       ? addOnCodes(value('d_addOns'))
       : stored.addOns ?? storedQuote?.addOns?.map((addon) => addon.code) ?? [];
     const masked = stored.consent?.maskedMobile ?? maskedMobile(customerMobile);
+    const coverNoteNo = str(value('g_coverNoteNo')) ?? stored.coverNote?.no;
+    const coverNote: CoverNote | undefined = coverNoteNo
+      ? { no: coverNoteNo, url: str(value('g_coverNoteUrl')) ?? stored.coverNote?.url ?? '', at: str(value('g_coverNoteAt')) ?? stored.coverNote?.at ?? updatedAt }
+      : undefined;
+    const storedDocs = stored.documentsStatus;
+    const docs = {
+      photos: docState(value('g_docPhotos')) ?? storedDocs?.photos,
+      valuation: docState(value('g_docValuation')) ?? storedDocs?.valuation,
+      proposal: docState(value('g_docProposal')) ?? storedDocs?.proposal
+    };
+    const documentsStatus: DocumentsStatus | undefined = docs.photos || docs.valuation || docs.proposal || storedDocs
+      ? {
+          photos: docs.photos ?? 'Pending',
+          valuation: docs.valuation ?? 'Pending',
+          proposal: docs.proposal ?? 'Pending',
+          updatedBy: str(value('g_docsUpdatedBy')) ?? storedDocs?.updatedBy,
+          updatedAt: storedDocs?.updatedAt
+        }
+      : undefined;
 
     return {
       ...stored,
@@ -373,7 +410,11 @@ export class Wh24GatewayStore implements GatewayStore {
       quoteRecordId: str(value('d_quoteRecordId')) ?? stored.quoteRecordId,
       createdAt,
       updatedAt,
-      createdBy: { userCode: stored.createdBy?.userCode ?? '', name: createdByName },
+      createdBy: {
+        userCode: stored.createdBy?.userCode ?? '',
+        name: createdByName,
+        ...((str(value('a_createdByEpf')) ?? stored.createdBy?.epfNo) ? { epfNo: str(value('a_createdByEpf')) ?? stored.createdBy?.epfNo } : {})
+      },
       partnerCode,
       partnerName,
       branch,
@@ -392,7 +433,8 @@ export class Wh24GatewayStore implements GatewayStore {
         model: str(value('c_model')) ?? vehicle.model,
         year: number(value('c_year'), vehicle.year),
         value: number(value('c_value'), vehicle.value),
-        usage: isUsage(usageValue) ? usageValue : vehicle.usage,
+        // Requests stored before round 2 say "Business": read as Hiring.
+        usage: normalizeUsage(usageValue) ?? normalizeUsage(vehicle.usage) ?? 'Private',
         registrationNo: str(value('c_registrationNo')) ?? vehicle.registrationNo,
         chassisNo: str(value('c_chassisNo')) ?? vehicle.chassisNo,
         engineNo: str(value('c_engineNo')) ?? vehicle.engineNo
@@ -421,6 +463,8 @@ export class Wh24GatewayStore implements GatewayStore {
         verifiedAt: stored.consent?.verifiedAt,
         result: consentResult === 'Verified' || consentResult === 'Failed' ? consentResult : stored.consent?.result
       },
+      coverNote,
+      documentsStatus,
       policyNo: str(value('f_policyNo')) ?? stored.policyNo,
       timeline: Array.isArray(stored.timeline) ? stored.timeline : [],
       documents
@@ -475,6 +519,11 @@ export class Wh24GatewayStore implements GatewayStore {
       [wf.d_insurerCode]: insurerCode,
       [wf.d_plan]: plan,
       [wf.d_premium]: premium,
+      [wf.g_coverNoteNo]: value('coverNoteNo'),
+      [wf.g_coverNoteAt]: value('coverNoteAt'),
+      [wf.g_docPhotos]: value('docPhotos'),
+      [wf.g_docValuation]: value('docValuation'),
+      [wf.g_docProposal]: value('docProposal'),
       [this.cfg.viewColumns.cardId]: value('cardId')
     };
     const request = this.rowToRequest(synthetic);

@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 
 import {
   ADD_ON_NAMES,
+  workbookUsage,
   type AddOnCode,
   type RatingInput,
   type RatingResult
@@ -120,7 +121,7 @@ export class WorkbookEngine {
           in_policy_type: input.policyType,
           in_plan: input.plan,
           in_vehicle_category: input.category,
-          in_usage: input.usage === 'Business' ? 'Commercial' : 'Private',
+          in_usage: workbookUsage(input.usage),
           in_make: input.make ?? '',
           in_model: input.model ?? '',
           in_year: input.yearOfManufacture,

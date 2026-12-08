@@ -9,6 +9,7 @@
     "start": "node dist/index.js",
     "probe": "tsx scripts/probe-wh24.ts",
     "e2e": "tsx scripts/e2e-gateway.ts",
+    "demo": "tsx scripts/demo-server.ts",
     "e2e:legacy": "tsx scripts/e2e-wh24.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
@@ -22,6 +23,7 @@
     "helmet": "^8.0.0",
     "hyperformula": "^3.5.0",
     "multer": "^2.0.0",
+    "pdf-lib": "^1.17.1",
     "pino": "^10.4.0",
     "zod": "^3.24.1"
   },

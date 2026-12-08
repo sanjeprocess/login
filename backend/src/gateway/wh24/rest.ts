@@ -117,7 +117,7 @@ export class Wh24Rest {
     return String(newestTaskRow(open).iD);
   }
 
-  async completeTask(taskId: string, action: 'DONE' | 'APPROVED' | 'REJECTED', comment: string): Promise<void> {
+  async completeTask(taskId: string, action: 'DONE', comment: string): Promise<void> {
     await this.call('POST', `/api/tasks/${this.t}/tasks/${encodeURIComponent(taskId)}`, { action, comment });
   }
 }

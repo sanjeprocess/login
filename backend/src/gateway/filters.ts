@@ -25,7 +25,8 @@ export interface Owned {
 export function inScope(scope: Scope, owner: Owned): boolean {
   if (scope.kind === 'asib') return true;
   if (scope.kind === 'insurer') return Boolean(scope.insurerCode) && owner.insurerCode === scope.insurerCode;
-  return Boolean(scope.partnerCode) && owner.partnerCode === scope.partnerCode && owner.branch === scope.branch;
+  if (!scope.partnerCode || owner.partnerCode !== scope.partnerCode) return false;
+  return scope.allBranches === true || owner.branch === scope.branch;
 }
 
 export const requestOwner = (r: GatewayRequest): Owned => ({ partnerCode: r.partnerCode, branch: r.branch, insurerCode: r.quote.insurerCode });

@@ -16,7 +16,13 @@ export interface InsurerConfig {
   referralHours: number;
   /** Insurer quote API (API pricing only). Called from the backend, never from WorkHub24. */
   quoteApiUrl: string;
+  /** The partner's commission as a percentage of the premium (management dashboard). */
+  partnerCommissionPct?: number;
+  /** Kept for policy documents; not shown on plan tiles. */
   excess: Record<PlanCode, number>;
+  /** "What's covered": 3-5 short lines per plan, shown on plan tiles. */
+  coverage: Record<PlanCode, string[]>;
+  /** Key exclusions per plan; an empty list hides the tile's exclusions dropdown. */
   exclusions: Record<PlanCode, string[]>;
 }
 
@@ -28,10 +34,14 @@ export interface QuoteBreakdown extends RatingResult {
   /** Vehicle value for Comprehensive and TPFT; null for Third Party (liability only). */
   sumInsured: number | null;
   excess: number;
+  coverage: string[];
   exclusions: string[];
   pricingVersion: string;
   pricingMethod: PricingMethod;
 }
+
+/** A priced quote as the plan tiles get it: no excess (the excess stays on the stored quote for documents). */
+export type PricedQuote = Omit<QuoteBreakdown, 'excess'>;
 
 export interface BindRequest {
   requestNo: string;

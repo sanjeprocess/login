@@ -1,5 +1,5 @@
 {
-  "_comment": "WorkHub24 IDs and field keys for the gateway (GATEWAY_MODE=wh24). Every TODO_FROM_REN is filled in by Ren; the backend refuses to start in wh24 mode while any remain. Datastore views return every row; openTasks is a Tasks History view queried with Workflow_Id and Task_Name only. Request listings come from ds_request, and a WF-01 card is fetched by cardId only when card fields are needed. User, insurer and task-history views may come from .env.local. Task names must match WorkHub24 exactly. requestJson, breakdownJson, policyJson and versionJson are compact JSON stored in plain-text fields; field length limits are not yet known.",
+  "_comment": "WorkHub24 IDs and field keys for the gateway (GATEWAY_MODE=wh24). Every TODO_FROM_REN is filled in by Ren; the backend refuses to start in wh24 mode while any remain. Datastore views return every row; openTasks is a Tasks History view queried with Workflow_Id and Task_Name only. Request listings come from ds_request, and a WF-01 card is fetched by cardId only when card fields are needed. User, insurer and task-history views may come from .env.local. Task names must match WorkHub24 exactly. requestJson, breakdownJson, policyJson and versionJson are compact JSON stored in plain-text fields; field length limits are not yet known. Round 2: Binding Approval (WF-01) and Approve Version (WF-04) are Input tasks completed with DONE after f_bindingResult / approvalResult is written. The cover note (g_coverNote*) is generated and stored by the backend; g_coverNoteUrl is a signed backend URL. Templates S-06, T-12 and T-13 are configured in WorkHub24 only (the backend sends nothing).",
   "workflows": {
     "WF-01": "TODO_FROM_REN",
     "WF-03": "TODO_FROM_REN",
@@ -39,6 +39,7 @@
       "consent": "Awaiting OTP Verification",
       "consentSend": "Awaiting Consent Send",
       "binding": "Binding Approval",
+      "documents": "Awaiting Documents",
       "upload": "Awaiting Policy Upload"
     },
     "WF-03": {
@@ -57,6 +58,7 @@
       "a_partnerName": "TODO_FROM_REN",
       "a_branch": "TODO_FROM_REN",
       "a_createdBy": "TODO_FROM_REN",
+      "a_createdByEpf": "TODO_FROM_REN",
       "a_partnerEmail": "TODO_FROM_REN",
       "a_partnerMobile": "TODO_FROM_REN",
       "a_product": "TODO_FROM_REN",
@@ -93,12 +95,20 @@
       "e_consentResult": "TODO_FROM_REN",
       "f_coverStart": "TODO_FROM_REN",
       "f_bindingNote": "TODO_FROM_REN",
+      "f_bindingResult": "TODO_FROM_REN",
       "f_policyNo": "TODO_FROM_REN",
       "f_policyStart": "TODO_FROM_REN",
       "f_policyEnd": "TODO_FROM_REN",
       "f_policyPdf": "TODO_FROM_REN",
       "f_insuranceCard": "TODO_FROM_REN",
-      "f_qrCode": "TODO_FROM_REN"
+      "f_qrCode": "TODO_FROM_REN",
+      "g_coverNoteNo": "TODO_FROM_REN",
+      "g_coverNoteUrl": "TODO_FROM_REN",
+      "g_coverNoteAt": "TODO_FROM_REN",
+      "g_docPhotos": "TODO_FROM_REN",
+      "g_docValuation": "TODO_FROM_REN",
+      "g_docProposal": "TODO_FROM_REN",
+      "g_docsUpdatedBy": "TODO_FROM_REN"
     },
     "WF-03": {
       "requestNo": "TODO_FROM_REN",
@@ -115,7 +125,8 @@
       "testResult": "TODO_FROM_REN",
       "uploadedBy": "TODO_FROM_REN",
       "approvedBy": "TODO_FROM_REN",
-      "versionJson": "TODO_FROM_REN"
+      "versionJson": "TODO_FROM_REN",
+      "approvalResult": "TODO_FROM_REN"
     },
     "ds_quote": {
       "requestNo": "TODO_FROM_REN",
@@ -140,6 +151,11 @@
       "createdAt": "TODO_FROM_REN",
       "updatedAt": "TODO_FROM_REN",
       "referralCardId": "TODO_FROM_REN",
+      "coverNoteNo": "TODO_FROM_REN",
+      "coverNoteAt": "TODO_FROM_REN",
+      "docPhotos": "TODO_FROM_REN",
+      "docValuation": "TODO_FROM_REN",
+      "docProposal": "TODO_FROM_REN",
       "requestJson": "TODO_FROM_REN"
     },
     "ds_policy": {

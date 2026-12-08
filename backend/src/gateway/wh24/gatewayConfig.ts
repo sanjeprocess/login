@@ -16,7 +16,7 @@ export interface GatewayWh24Config {
   /** Column names returned by datastore, task-history, and system task-history views. */
   viewColumns: Record<'cardId' | 'recordId' | 'taskId' | 'taskCardId' | 'taskCompletedDate' | 'taskStatus', string>;
   tasks: {
-    'WF-01': { consent: string; consentSend: string; binding: string; upload: string };
+    'WF-01': { consent: string; consentSend: string; binding: string; documents: string; upload: string };
     'WF-03': { review: string };
     'WF-04': { approve: string };
   };

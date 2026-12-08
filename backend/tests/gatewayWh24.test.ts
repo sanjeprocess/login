@@ -39,7 +39,7 @@ const sample = (over: Partial<GatewayRequest> = {}): GatewayRequest => ({
   updatedAt: '2026-12-08T04:00:00.000Z',
   createdBy: { userCode: 'FU-01', name: 'Nadeesha Fernando' },
   partnerCode: 'FP-01',
-  partnerName: 'Northgate Finance PLC',
+  partnerName: 'Bank of Ceylon',
   branch: 'Colombo 02',
   partnerEmail: 'nadeesha.fernando@northgate.lk',
   partnerMobile: '+94770000001',
@@ -53,7 +53,7 @@ const sample = (over: Partial<GatewayRequest> = {}): GatewayRequest => ({
   vehicle: { category: 'Motor car', make: 'Toyota', model: 'Aqua', year: 2019, value: 8_000_000, usage: 'Private', registrationNo: 'CAB-4521', chassisNo: 'NHP10', engineNo: '1NZ' },
   customer: { name: 'Kasun Perera', nic: '199012345678', mobile: '+94774567123', address: 'Kandy' },
   finance: { reference: 'LF/1' },
-  quote: { insurerCode: 'INS-A', insurerName: 'Insurer A', plan: 'COMP', planName: 'Comprehensive', final: 240565, sumInsured: 8_000_000, addOns: [], referral: { refer: false, reasons: [] }, validUntil: '2026-12-08T23:59:59+05:30', pricingVersion: 'INS-A-v1' } as never,
+  quote: { insurerCode: 'INS-A', insurerName: 'Fairfirst Insurance', plan: 'COMP', planName: 'Comprehensive', final: 240565, sumInsured: 8_000_000, addOns: [], referral: { refer: false, reasons: [] }, validUntil: '2026-12-08T23:59:59+05:30', pricingVersion: 'INS-A-v1' } as never,
   addOns: [],
   agreement: 'Yes',
   status: 'Awaiting consent',
@@ -132,7 +132,7 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
       finance: { reference: 'LF/2026/004512', facilityAmount: 6_400_000 },
       addOns: ['SRCC', 'PA'] as never,
       quote: {
-        insurerCode: 'INS-A', insurerName: 'Insurer A', plan: 'COMP', planName: 'Comprehensive',
+        insurerCode: 'INS-A', insurerName: 'Fairfirst Insurance', plan: 'COMP', planName: 'Comprehensive',
         base: 200_000, loadings: { commercialUse: 0, vehicleAge: 4_000, youngDriver: 0, claims: 0 }, minimumTopUp: 0,
         addOns: addOnPrices.slice(0, 2), addOnTotal: 6_500, net: 210_500, policyFee: 500, vat: 27_000, sscl: 2_565,
         roadSafetyLevy: 0, taxes: 29_565, final: 240_565, addOnPrices,
@@ -142,7 +142,7 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
       } as never,
       consent: { maskedMobile: '+94 77 ••• 7123', rounds: 1, attemptsLeft: 3, sentAt: '2026-12-08T04:05:00.000Z' },
       timeline: [
-        { key: 'created', label: 'Quote created', at: '2026-12-08T04:00:00.000Z', by: 'Nadeesha Fernando', detail: 'Comprehensive quote from Insurer A for a 2019 Toyota Aqua with SRCC and PA add-ons.' },
+        { key: 'created', label: 'Quote created', at: '2026-12-08T04:00:00.000Z', by: 'Nadeesha Fernando', detail: 'Comprehensive quote from Fairfirst Insurance for a 2019 Toyota Aqua with SRCC and PA add-ons.' },
         { key: 'submitted', label: 'Submitted', at: '2026-12-08T04:04:00.000Z', by: 'Nadeesha Fernando', detail: 'Customer agreed to the quoted premium and terms.' },
         { key: 'consent', label: 'Consent code sent', at: '2026-12-08T04:05:00.000Z', by: 'Nadeesha Fernando', detail: 'Code sent by SMS to the customer mobile on file.' }
       ] as never
@@ -250,7 +250,7 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
       recordId: '88',
       requestNo: request.requestNo,
       insurerCode: 'INS-A',
-      insurerName: 'Insurer A',
+      insurerName: 'Fairfirst Insurance',
       partnerCode: 'FP-01',
       customerName: 'Kasun Perera',
       vehicle: 'Toyota Aqua',
@@ -308,7 +308,7 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     const rows = [
       sample(),
       sample({ requestNo: 'IBG-2026-01235', branch: 'Kandy City' }),
-      sample({ requestNo: 'IBG-2026-01236', status: 'Binding', quote: { ...sample().quote, insurerCode: 'INS-B', insurerName: 'Insurer B' } }),
+      sample({ requestNo: 'IBG-2026-01236', status: 'Binding', quote: { ...sample().quote, insurerCode: 'INS-B', insurerName: 'Orient Insurance' } }),
       sample({ requestNo: 'IBG-2026-01237', createdAt: '2026-11-01T04:00:00.000Z' })
     ].map(requestRow);
     let now = 0;
@@ -431,13 +431,56 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
 
   it('reads insurer settings from the Insurers view and writes changes to ds_insurer', async () => {
     const { fn, calls } = fakeFetch((c) => (c.method === 'GET'
-      ? { body: [{ 'id:fields.ds_insurer.code': 'INS-B', 'id:fields.ds_insurer.name': 'Insurer B', 'id:fields.ds_insurer.active': 'Yes', 'id:fields.ds_insurer.pricingMethod': 'API', 'id:fields.ds_insurer.bindingMethod': 'Portal', 'id:fields.ds_insurer.contactEmail': 'quotes@insurer-b.lk', 'id:viewColumns.recordId': 12 }] }
+      ? { body: [{ 'id:fields.ds_insurer.code': 'INS-B', 'id:fields.ds_insurer.name': 'Orient Insurance', 'id:fields.ds_insurer.active': 'Yes', 'id:fields.ds_insurer.pricingMethod': 'API', 'id:fields.ds_insurer.bindingMethod': 'Portal', 'id:fields.ds_insurer.contactEmail': 'quotes@insurer-b.lk', 'id:viewColumns.recordId': 12 }] }
       : { body: {} }));
     const store = new Wh24GatewayStore(rest(fn), filledConfig());
-    expect(await store.loadInsurers()).toEqual({ 'INS-B': { name: 'Insurer B', active: true, pricingMethod: 'API', bindingMethod: 'Portal', contactEmail: 'quotes@insurer-b.lk', quoteApiUrl: '', acceptReferrals: false } });
+    expect(await store.loadInsurers()).toEqual({ 'INS-B': { name: 'Orient Insurance', active: true, pricingMethod: 'API', bindingMethod: 'Portal', contactEmail: 'quotes@insurer-b.lk', quoteApiUrl: '', acceptReferrals: false } });
     await store.saveInsurer('INS-B', { pricingMethod: 'Macro' });
     expect(calls.at(-1)).toMatchObject({ method: 'PUT', url: 'https://wh24.example/api/datatables/t1/id%3Adatastores.ds_insurer/records/12', body: { 'id:fields.ds_insurer.pricingMethod': 'Macro' } });
     await store.loadInsurers();
     expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2);
+  });
+  it('completes Binding Approval as an Input task: result and cover note on the card first, then DONE', async () => {
+    const { fn, calls } = fakeFetch((c) => c.url.includes('views.taskHistory')
+      ? { body: [{ iD: '9', Task_Name: 'Binding Approval', completedDate: null }] }
+      : { body: {} });
+    await new Wh24GatewayStore(rest(fn), filledConfig()).completeTask({
+      workflow: 'WF-01', ref: 'IBG-2026-01234', taskName: 'Binding Approval', action: 'DONE', comment: 'Dilani Wickramasinghe',
+      fields: { f_coverStart: '2026-12-10', f_bindingResult: 'Approved', g_coverNoteNo: 'CN-IBG-2026-01234', g_coverNoteUrl: 'http://localhost:4000/api/cover-notes/x.pdf?sig=y', g_coverNoteAt: '2026-12-08T04:00:00.000Z' }
+    });
+    expect(calls.map((c) => c.method)).toEqual(['PUT', 'GET', 'POST']);
+    expect(calls[0].body).toMatchObject({ 'id:fields.WF-01.f_bindingResult': 'Approved', 'id:fields.WF-01.g_coverNoteNo': 'CN-IBG-2026-01234', 'id:fields.WF-01.g_coverNoteUrl': 'http://localhost:4000/api/cover-notes/x.pdf?sig=y' });
+    expect(calls[2]).toMatchObject({ url: 'https://wh24.example/api/tasks/t1/tasks/9', body: { action: 'DONE', comment: 'Dilani Wickramasinghe' } });
+  });
+
+  it('mirrors the cover note and document checklist to WF-01 and ds_request, and reads them back', async () => {
+    const r = sample({
+      cardId: '1234', requestRecordId: '400', status: 'Documents pending',
+      createdBy: { userCode: 'FU-01', name: 'Nadeesha Fernando', epfNo: 'BOC-10482' },
+      coverNote: { no: 'CN-IBG-2026-01234', url: 'http://localhost:4000/api/cover-notes/CN-IBG-2026-01234.pdf?sig=abc', at: '2026-12-08T04:05:00.000Z' },
+      documentsStatus: { photos: 'Received', valuation: 'Pending', proposal: 'Pending', updatedBy: 'Shehani Wickramasinghe', updatedAt: '2026-12-08T05:00:00.000Z' }
+    });
+    const { fn, calls } = fakeFetch(() => ({ body: {} }));
+    await new Wh24GatewayStore(rest(fn), filledConfig()).saveRequest(r);
+    const card = calls.find((c) => c.url.includes('WF-01/cards/1234'))!.body;
+    expect(card).toMatchObject({
+      'id:fields.WF-01.status': 'Documents pending', 'id:fields.WF-01.a_createdByEpf': 'BOC-10482',
+      'id:fields.WF-01.g_coverNoteNo': 'CN-IBG-2026-01234', 'id:fields.WF-01.g_docPhotos': 'Received', 'id:fields.WF-01.g_docValuation': 'Pending', 'id:fields.WF-01.g_docsUpdatedBy': 'Shehani Wickramasinghe'
+    });
+    const mirror = calls.find((c) => c.url.includes('ds_request/records/400'))!.body;
+    expect(mirror).toMatchObject({ 'id:fields.ds_request.status': 'Documents pending', 'id:fields.ds_request.coverNoteNo': 'CN-IBG-2026-01234', 'id:fields.ds_request.coverNoteAt': '2026-12-08T04:05:00.000Z', 'id:fields.ds_request.docPhotos': 'Received', 'id:fields.ds_request.docProposal': 'Pending' });
+
+    const row = { ...requestRow(r), 'id:fields.ds_request.coverNoteNo': 'CN-IBG-2026-01234', 'id:fields.ds_request.coverNoteAt': '2026-12-08T04:05:00.000Z', 'id:fields.ds_request.docPhotos': 'Received', 'id:fields.ds_request.docValuation': 'Received', 'id:fields.ds_request.docProposal': 'Pending' };
+    const read = new Wh24GatewayStore(rest(fakeFetch(() => ({ body: [row] })).fn), filledConfig());
+    const [listed] = await read.listRequests({ kind: 'asib' }, { status: 'Documents pending' });
+    expect(listed).toMatchObject({ status: 'Documents pending', coverNote: { no: 'CN-IBG-2026-01234', url: r.coverNote!.url }, documentsStatus: { photos: 'Received', valuation: 'Received', proposal: 'Pending' }, createdBy: { epfNo: 'BOC-10482' } });
+  });
+
+  it('reads stored usage "Business" as Hiring', async () => {
+    const old = sample();
+    (old.vehicle as { usage: string }).usage = 'Business';
+    const { fn } = fakeFetch(() => ({ body: [requestRow(old)] }));
+    const [r] = await new Wh24GatewayStore(rest(fn), filledConfig()).listRequests({ kind: 'asib' });
+    expect(r!.vehicle.usage).toBe('Hiring');
   });
 });

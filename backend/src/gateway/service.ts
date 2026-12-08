@@ -5,7 +5,8 @@ import path from 'node:path';
 
 import { ApiError } from '../errors.js';
 import { normalizeMobile94 } from '../services/users.js';
-import type { QuoteBreakdown } from './insurers/adapter.js';
+import type { PricedQuote, QuoteBreakdown } from './insurers/adapter.js';
+import { CoverNoteStore, coverNoteNo, renderCoverNotePdf } from './coverNote.js';
 import { InsurerNotConfiguredError } from './insurers/apiAdapter.js';
 import type { InsurerRegistry } from './insurers/registry.js';
 import { makeInsurerWorkbook, WorkbookEngine, WorkbookPricingError, type CompiledWorkbook } from './insurers/WorkbookEngine.js';
@@ -27,11 +28,15 @@ import type {
   PricingTestCase,
   PricingVersion,
   QuoteRequestInput,
+  DocumentKey,
+  DocumentsStatus,
   RequestStatus,
   Scope,
   StoredDocument,
   VehicleIds
 } from './types.js';
+import { DOCUMENT_KEYS, DOCUMENT_LABELS } from './types.js';
+import { averageTurnaroundMinutes, formatTurnaround } from './turnaround.js';
 
 const PRICING_STORAGE = fileURLToPath(new URL('../../storage/pricing/', import.meta.url));
 
@@ -49,7 +54,7 @@ export const CONSENT_ROUNDS = 3;
 
 const ROLE_LABEL = { finance: 'Partner', insurer: 'Insurer', asib: 'ASIB' } as const;
 
-export interface PriceResult {
+interface FullPriceResult {
   quoteDate: string;
   stopped: boolean;
   stopReasons: string[];
@@ -57,6 +62,22 @@ export interface PriceResult {
   quotes: QuoteBreakdown[];
   unavailable: { insurerCode: string; insurerName: string; reason: string }[];
 }
+
+/** What the plan tiles get: each quote carries coverage and exclusions, and no excess. */
+export interface PriceResult extends Omit<FullPriceResult, 'quotes'> {
+  quotes: PricedQuote[];
+}
+
+/** A row of the finance users view, as far as the ASIB overview needs it (branch count). */
+export interface FinanceUserRow {
+  partnerCode: string;
+  branch: string;
+  active: boolean;
+}
+
+export const BINDING_TASK = 'Binding Approval';
+export const DOCUMENTS_TASK = 'Awaiting Documents';
+export const UPLOAD_TASK = 'Awaiting Policy Upload';
 
 export interface PricingException {
   id: string;
@@ -145,7 +166,7 @@ export function pricingTestSet(quoteDate = '2026-12-08'): { name: string; input:
       category: categories[i % categories.length]!,
       plan: PLANS[i % 3],
       policyType: i % 4 === 3 ? 'Corporate' : 'Individual',
-      usage: i % 3 === 2 ? 'Business' : 'Private',
+      usage: i % 3 === 2 ? (i % 2 === 0 ? 'Hiring' : 'Rent') : 'Private',
       yearOfManufacture: 2026 - [1, 4, 7, 9, 12, 14, 17, 3, 6, 11][i],
       vehicleValue: [450_000, 1_200_000, 2_800_000, 3_900_000, 6_500_000, 8_000_000, 11_500_000, 18_000_000, 26_000_000, 34_000_000][i],
       driverAge: [19, 23, 28, 34, 41, 47, 52, 58, 63, 30][i],
@@ -193,14 +214,27 @@ export class GatewayService {
   private readonly workbookEngine = new WorkbookEngine();
   private readonly now: () => Date;
   private readonly codeGenerator: () => string;
+  readonly coverNotes: CoverNoteStore;
+  private financeUsers: () => Promise<FinanceUserRow[]>;
+  private financeUsersSet: boolean;
 
   constructor(
     readonly store: GatewayStore,
     readonly registry: InsurerRegistry,
-    options: { now?: () => Date; codeGenerator?: () => string } = {}
+    options: { now?: () => Date; codeGenerator?: () => string; coverNotes?: CoverNoteStore; financeUsers?: () => Promise<FinanceUserRow[]> } = {}
   ) {
     this.now = options.now ?? (() => new Date());
     this.codeGenerator = options.codeGenerator ?? (() => String(crypto.randomInt(100000, 999999)));
+    this.coverNotes = options.coverNotes ?? new CoverNoteStore();
+    this.financeUsers = options.financeUsers ?? (async () => []);
+    this.financeUsersSet = Boolean(options.financeUsers);
+  }
+
+  /** The finance users view (ASIB overview branch count); createApp attaches the directory client's view. */
+  useFinanceUsers(source: () => Promise<FinanceUserRow[]>) {
+    if (this.financeUsersSet) return;
+    this.financeUsers = source;
+    this.financeUsersSet = true;
   }
 
   private iso() {
@@ -257,7 +291,13 @@ export class GatewayService {
     await this.audit('System', 'Pricing exception queued', `${insurer.name} ${insurer.pricingVersion}`, JSON.stringify(item));
   }
 
+  /** Prices for the plan tiles: the excess stays on the stored quote (policy documents) and is not returned. */
   async price(q: QuoteRequestInput): Promise<PriceResult> {
+    const full = await this.priceAll(q);
+    return { ...full, quotes: full.quotes.map(({ excess: _excess, ...quote }) => quote) };
+  }
+
+  private async priceAll(q: QuoteRequestInput): Promise<FullPriceResult> {
     await this.restoreLiveVersions();
     await this.syncInsurers();
     const quoteDate = sriLankaDate(this.now());
@@ -293,7 +333,7 @@ export class GatewayService {
   // ---------- Submit (WF-01) ----------
 
   async submit(actor: Actor, partner: { partnerCode: string; partnerName: string; branch: string; email: string; mobile: string }, input: SubmitInput) {
-    const priced = await this.price(input.quote);
+    const priced = await this.priceAll(input.quote);
     if (priced.stopped) throw new ApiError('VALIDATION', priced.stopReasons[0] ?? 'This quote was stopped at pre-qualification.');
     // Never trust a premium from the browser: the chosen quote is priced again here.
     const quote = priced.quotes.find((q) => q.insurerCode === input.choice.insurerCode && q.plan === input.choice.plan);
@@ -319,7 +359,7 @@ export class GatewayService {
     const draft: Omit<GatewayRequest, 'requestNo'> = {
       createdAt: at,
       updatedAt: at,
-      createdBy: { userCode: actor.userCode, name: actor.name },
+      createdBy: { userCode: actor.userCode, name: actor.name, ...(actor.epfNo ? { epfNo: actor.epfNo } : {}) },
       partnerCode: partner.partnerCode,
       partnerName: partner.partnerName,
       branch: partner.branch,
@@ -350,7 +390,7 @@ export class GatewayService {
       referral,
       consent: { maskedMobile: maskMobile(input.customer.mobile), rounds: 0, attemptsLeft: CONSENT_ATTEMPTS },
       timeline: [
-        { key: 'created', label: 'Quote created', at, by: actor.name },
+        { key: 'created', label: 'Quote created', at, by: actor.name, ...(actor.epfNo ? { detail: `EPF ${actor.epfNo}` } : {}) },
         { key: 'selected', label: 'Plan selected', at, detail: `${quote.insurerName} · ${quote.planName}` }
       ],
       documents: []
@@ -492,7 +532,8 @@ export class GatewayService {
     const mine = await this.store.listRequests(scope);
     const referrals = mine.filter((r) => r.status === 'Referred' && !r.referral?.decision);
     const bindings = mine.filter((r) => r.status === 'Binding' && !r.binding);
-    const uploads = mine.filter((r) => r.status === 'Binding' && r.binding?.decision === 'Approved' && !r.policyNo);
+    // Only requests whose cover-note documents are all in; Documents pending stays read-only for the insurer.
+    const uploads = mine.filter((r) => r.status === 'Awaiting policy' && !r.policyNo);
     if (type === 'referrals') return referrals;
     if (type === 'bindings') return bindings;
     if (type === 'uploads') return uploads;
@@ -531,6 +572,11 @@ export class GatewayService {
     return { status: request.status, revisedPremium };
   }
 
+  /**
+   * WF-01 "Binding Approval" is an Input task: the result goes in f_bindingResult and the task is completed
+   * with DONE. Approval also issues the system cover note (CN-<requestNo>): the PDF is stored by the backend,
+   * its signed URL, number and time are written to the card, and the request waits for documents.
+   */
   async binding(actor: Actor, scope: Scope, requestNo: string, input: { decision: 'approve' | 'reject'; coverStart: string; note?: string }) {
     const request = await this.getRequest(scope, requestNo);
     if (request.status !== 'Binding' || request.binding) throw new ApiError('ALREADY_SUBMITTED', 'This binding has already been decided.');
@@ -538,20 +584,61 @@ export class GatewayService {
       throw new ApiError('VALIDATION', 'Enter the cover start date.', { fields: { coverStart: 'Enter the cover start date.' } });
     }
     const approve = input.decision === 'approve';
-    await this.store.completeTask({
-      workflow: 'WF-01',
-      ref: requestNo,
-      taskName: 'Binding Approval',
-      action: approve ? 'APPROVED' : 'REJECTED',
-      comment: actor.name,
-      fields: { f_coverStart: input.coverStart, f_bindingNote: input.note ?? '' }
-    });
-    request.binding = { decision: approve ? 'Approved' : 'Rejected', coverStart: input.coverStart, note: input.note, by: actor.name, at: this.iso() };
-    if (!approve) request.status = 'Declined';
+    const at = this.iso();
+    const bindingResult = approve ? 'Approved' : 'Rejected';
+    request.binding = { decision: bindingResult, coverStart: input.coverStart, note: input.note, by: actor.name, at };
+
+    const fields: Record<string, unknown> = { f_coverStart: input.coverStart, f_bindingNote: input.note ?? '', f_bindingResult: bindingResult };
+    if (approve) {
+      const pdf = await renderCoverNotePdf({ request, coverStart: input.coverStart, issuedAt: at });
+      const saved = await this.coverNotes.save(requestNo, pdf);
+      request.coverNote = { no: coverNoteNo(requestNo), url: saved.url, at };
+      request.documentsStatus = { photos: 'Pending', valuation: 'Pending', proposal: 'Pending' };
+      Object.assign(fields, { g_coverNoteNo: request.coverNote.no, g_coverNoteUrl: request.coverNote.url, g_coverNoteAt: at });
+    }
+    await this.store.completeTask({ workflow: 'WF-01', ref: requestNo, taskName: BINDING_TASK, action: 'DONE', comment: actor.name, fields });
+
+    request.status = approve ? 'Documents pending' : 'Declined';
     this.event(request, 'binding', approve ? `Bound by ${request.quote.insurerName}` : 'Binding declined', actor.name, approve ? `Cover from ${input.coverStart}` : input.note);
+    if (approve) this.event(request, 'cover-note', 'Cover note issued', 'System', `${request.coverNote!.no} · valid 30 days`);
     await this.store.saveRequest(request);
     await this.audit(actor, approve ? 'Approved binding' : 'Declined binding', requestNo, approve ? `Cover from ${input.coverStart}` : input.note ?? '');
-    return { status: request.status };
+    if (approve) await this.audit('System', 'Cover note issued', requestNo, request.coverNote!.no);
+    return { status: request.status, ...(request.coverNote ? { coverNote: request.coverNote } : {}) };
+  }
+
+  /**
+   * ASIB records the cover-note documents collected from the customer (WhatsApp or email). Every call writes
+   * g_docPhotos / g_docValuation / g_docProposal and g_docsUpdatedBy; when all three are Received the WF-01
+   * "Awaiting Documents" task is completed and the request waits for the policy.
+   */
+  async updateDocuments(actor: Actor, requestNo: string, patch: Partial<Record<DocumentKey, boolean>>) {
+    const request = await this.getRequest({ kind: 'asib' }, requestNo);
+    if (request.status !== 'Documents pending') throw new ApiError('NOT_READY', 'Documents can be updated only while the request is Documents pending.');
+    const keys = DOCUMENT_KEYS.filter((k) => patch[k] !== undefined);
+    if (!keys.length) throw new ApiError('VALIDATION', 'Say which document was received.');
+    const at = this.iso();
+    const before: DocumentsStatus = request.documentsStatus ?? { photos: 'Pending', valuation: 'Pending', proposal: 'Pending' };
+    const docs: DocumentsStatus = { ...before, updatedBy: actor.name, updatedAt: at };
+    const changes: string[] = [];
+    for (const key of keys) {
+      const next = patch[key] ? 'Received' : 'Pending';
+      if (docs[key] === next) continue;
+      docs[key] = next;
+      changes.push(`${DOCUMENT_LABELS[key]} ${next === 'Received' ? 'received' : 'marked pending'}`);
+      this.event(request, `doc-${key}`, next === 'Received' ? `${DOCUMENT_LABELS[key]} received` : `${DOCUMENT_LABELS[key]} marked pending`, actor.name);
+    }
+    request.documentsStatus = docs;
+    const docFields = { g_docPhotos: docs.photos, g_docValuation: docs.valuation, g_docProposal: docs.proposal, g_docsUpdatedBy: actor.name };
+    const complete = DOCUMENT_KEYS.every((k) => docs[k] === 'Received');
+    if (complete) {
+      await this.store.completeTask({ workflow: 'WF-01', ref: requestNo, taskName: DOCUMENTS_TASK, action: 'DONE', comment: actor.name, fields: docFields });
+      request.status = 'Awaiting policy';
+      this.event(request, 'docs-complete', 'Documents complete', actor.name, `Waiting for ${request.quote.insurerName} to issue the policy`);
+    }
+    await this.store.saveRequest(request);
+    await this.audit(actor, 'Updated documents', requestNo, changes.length ? changes.join('; ') : 'No change');
+    return { status: request.status, documentsStatus: docs };
   }
 
   async uploadPolicy(
@@ -562,8 +649,15 @@ export class GatewayService {
     files: { policyPdf?: UploadedFile; card?: UploadedFile; qr?: UploadedFile }
   ) {
     const request = await this.getRequest(scope, requestNo);
-    if (request.status !== 'Binding' || request.binding?.decision !== 'Approved' || request.policyNo) {
-      throw new ApiError(request.policyNo ? 'ALREADY_SUBMITTED' : 'NOT_READY', request.policyNo ? 'The policy has already been uploaded.' : 'Approve binding before uploading the policy.');
+    if (request.status !== 'Awaiting policy' || request.policyNo) {
+      throw new ApiError(
+        request.policyNo ? 'ALREADY_SUBMITTED' : 'NOT_READY',
+        request.policyNo
+          ? 'The policy has already been uploaded.'
+          : request.status === 'Documents pending'
+            ? 'ASIB is still collecting the cover-note documents. The policy can be uploaded once all three are received.'
+            : 'Approve binding before uploading the policy.'
+      );
     }
     const fields: Record<string, string> = {};
     if (!input.policyNo.trim()) fields.policyNo = 'Enter the policy number.';
@@ -579,7 +673,7 @@ export class GatewayService {
     await this.store.completeTask({
       workflow: 'WF-01',
       ref: requestNo,
-      taskName: 'Awaiting Policy Upload',
+      taskName: UPLOAD_TASK,
       action: 'DONE',
       comment: actor.name,
       fields: { f_policyNo: input.policyNo.trim(), f_policyStart: input.startDate, f_policyEnd: input.endDate, f_policyPdf: files.policyPdf?.url ?? '', f_insuranceCard: files.card?.url ?? '', f_qrCode: files.qr?.url ?? '' }
@@ -641,6 +735,10 @@ export class GatewayService {
     const today = sriLankaDate(this.now());
     const count = (s: RequestStatus) => all.filter((r) => r.status === s).length;
     const open = all.filter((r) => !['Policy issued', 'Declined', 'Expired'].includes(r.status));
+    const users = (await this.financeUsers()).filter((u) => u.active && u.partnerCode && u.branch);
+    const activeBranches = new Set(users.map((u) => `${u.partnerCode} ${u.branch}`)).size;
+    const activePartners = new Set(users.map((u) => u.partnerCode)).size;
+    const turnaround = averageTurnaroundMinutes(all);
     const oldOpen = open.filter((r) => this.now().getTime() - new Date(r.createdAt).getTime() > 24 * 3600_000).length;
     const partners = new Set(all.map((r) => `${r.partnerName} · ${r.branch}`)).size;
     const consentOld = all.filter((r) => r.status === 'Awaiting consent' && r.consent.sentAt && this.now().getTime() - new Date(r.consent.sentAt).getTime() > 24 * 3600_000).length;
@@ -655,11 +753,19 @@ export class GatewayService {
       olderThan24h: oldOpen,
       quotesToday: all.filter((r) => sriLankaDate(new Date(r.createdAt)) === today).length,
       policiesIssued: policies.length,
+      branches: { count: activeBranches, note: `Across ${activePartners} partner${activePartners === 1 ? '' : 's'}` },
+      averageTurnaround: {
+        minutes: turnaround === null ? null : Math.round(turnaround * 10) / 10,
+        label: formatTurnaround(turnaround),
+        note: `Request to cover note · ${all.filter((r) => r.coverNote).length} cover notes`
+      },
       pipeline: {
         quoting: { count: count('Quoting'), note: `Across ${partners} partner${partners === 1 ? '' : 's'}` },
         referred: { count: count('Referred'), note: byInsurer('Referred') },
         awaitingConsent: { count: count('Awaiting consent'), note: `${consentOld} over 24 hours` },
-        binding: { count: count('Binding'), note: byInsurer('Binding') }
+        binding: { count: count('Binding'), note: byInsurer('Binding') },
+        documentsPending: { count: count('Documents pending'), note: 'ASIB collecting documents' },
+        awaitingPolicy: { count: count('Awaiting policy'), note: byInsurer('Awaiting policy') }
       },
       attention: open.slice(0, 5)
     };
@@ -748,7 +854,8 @@ export class GatewayService {
     }
     const model = await this.registry.modelForVersion(version.id, version.fileRef);
     const approve = input.decision === 'approve';
-    await this.store.completeTask({ workflow: 'WF-04', ref: id, taskName: 'Approve Version', action: approve ? 'APPROVED' : 'REJECTED', comment: actor.name, fields: { approvedBy: actor.name } });
+    // WF-04 "Approve Version" is an Input task: approvalResult first, then DONE.
+    await this.store.completeTask({ workflow: 'WF-04', ref: id, taskName: 'Approve Version', action: 'DONE', comment: actor.name, fields: { approvedBy: actor.name, approvalResult: approve ? 'Approved' : 'Rejected' } });
 
     if (approve) {
       for (const other of await this.store.listPricingVersions()) {

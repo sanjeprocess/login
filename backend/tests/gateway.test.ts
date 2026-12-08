@@ -11,6 +11,7 @@ import { createApp } from '../src/app.js';
 import { clearLoginChallenges } from '../src/auth/loginChallenges.js';
 import { DEFAULT_PRICING_WORKBOOK, InsurerRegistry } from '../src/gateway/insurers/registry.js';
 import { WorkbookPricingError } from '../src/gateway/insurers/WorkbookEngine.js';
+import { CoverNoteStore } from '../src/gateway/coverNote.js';
 import { GatewayService } from '../src/gateway/service.js';
 import { MemoryGatewayStore } from '../src/gateway/store.js';
 import { MemoryOffersRepository, MemoryOtpAttemptsRepository } from '../src/services/offersStore.js';
@@ -29,9 +30,10 @@ function setup() {
   const store = new MemoryGatewayStore();
   const registry = new InsurerRegistry();
   let codes = 0;
-  const gateway = new GatewayService(store, registry, { now: () => NOW, codeGenerator: () => (codes++ === 0 ? CONSENT_CODE : `13579${codes}`) });
   const uploadDirectory = mkdtempSync(join(tmpdir(), 'ibg-gateway-'));
   directories.push(uploadDirectory);
+  const coverNotes = new CoverNoteStore(join(uploadDirectory, 'cover-notes'), 'http://localhost:4000', 'test-secret');
+  const gateway = new GatewayService(store, registry, { now: () => NOW, codeGenerator: () => (codes++ === 0 ? CONSENT_CODE : `13579${codes}`), coverNotes });
   const app = createApp({ wh24Client: client, offersRepository: new MemoryOffersRepository(), otpAttemptsRepository: new MemoryOtpAttemptsRepository(), uploadDirectory, gateway });
   return { app, client, store, registry, gateway };
 }
@@ -82,7 +84,26 @@ describe('Gateway v2 API (mock mode)', () => {
     expect(finals).toEqual([...finals].sort((a, b) => a - b));
     expect(res.body.quotes.find((q: any) => q.insurerCode === 'INS-A' && q.plan === 'COMP').final).toBe(240_565);
     expect(res.body.quoteDate).toBe('2026-12-08');
+    // Tiles get coverage and exclusions, never the excess (kept on the stored quote for documents).
+    const a = res.body.quotes.find((q: any) => q.insurerCode === 'INS-A' && q.plan === 'COMP');
+    expect(a.insurerName).toBe('Fairfirst Insurance');
+    expect(a.coverage).toContain('Accidental damage to your vehicle');
+    expect(a.exclusions.length).toBeGreaterThan(0);
+    expect(res.body.quotes.every((q: any) => !('excess' in q))).toBe(true);
+    expect(res.body.quotes.find((q: any) => q.insurerCode === 'INS-C' && q.plan === 'TP').exclusions).toEqual([]);
     expect(await store.listAudit()).toEqual([]);
+  });
+
+  it('usage is Private, Hiring or Rent; Hiring and Rent price as the workbook\'s Commercial', async () => {
+    const { app, client } = setup();
+    const partner = await signIn(app, client, 'FU-01');
+    const price = async (usage: string) => request(app).post('/api/quotes/price').set(auth(partner)).send({ ...quote, usage });
+    const comp = (res: any) => res.body.quotes.find((q: any) => q.insurerCode === 'INS-A' && q.plan === 'COMP');
+    const [priv, hiring, rent] = await Promise.all([price('Private'), price('Hiring'), price('Rent')]);
+    expect(comp(priv).loadings.commercialUse).toBe(0);
+    expect(comp(hiring).loadings.commercialUse).toBeGreaterThan(0);
+    expect(comp(rent).final).toBe(comp(hiring).final);
+    expect((await price('Business')).status).toBe(422);
   });
 
   it('stops at pre-qualification (Q1 or Q2 No) and refers on Q3–Q5 No', async () => {
@@ -129,7 +150,7 @@ describe('Gateway v2 API (mock mode)', () => {
     expect(ok.body).toMatchObject({ result: 'verified', status: 'Binding' });
     expect(store.tasks.at(-1)).toMatchObject({ taskName: 'Awaiting OTP Verification', fields: { e_consentResult: 'Verified' }, comment: 'Nadeesha Fernando' });
 
-    // Insurer B never sees Insurer A's request; Insurer A sees it in the binding queue, with its own quote only.
+    // Orient Insurance never sees Fairfirst Insurance's request; Fairfirst Insurance sees it in the binding queue, with its own quote only.
     const insurerB = await signIn(app, client, 'IU-02');
     expect((await request(app).get(`/api/requests/${no}`).set(auth(insurerB))).status).toBe(404);
     expect((await request(app).get('/api/insurer/queue?type=bindings').set(auth(insurerB))).body).toEqual([]);
@@ -137,11 +158,41 @@ describe('Gateway v2 API (mock mode)', () => {
     const queue = await request(app).get('/api/insurer/queue?type=bindings').set(auth(insurerA));
     expect(queue.body.map((r: any) => r.requestNo)).toEqual([no]);
     const json = JSON.stringify((await request(app).get(`/api/requests/${no}`).set(auth(insurerA))).body);
-    expect(json).not.toMatch(/Insurer B|Insurer C|INS-B|INS-C/);
+    expect(json).not.toMatch(/Orient Insurance|HNB General Insurance|INS-B|INS-C/);
 
     const bind = await request(app).post(`/api/insurer/requests/${no}/binding`).set(auth(insurerA)).send({ decision: 'approve', coverStart: '2026-12-10', note: 'Documents within 24 hours' });
-    expect(bind.body).toEqual({ status: 'Binding' });
-    expect(store.tasks.at(-1)).toMatchObject({ taskName: 'Binding Approval', action: 'APPROVED', comment: 'Dilani Wickramasinghe', fields: { f_coverStart: '2026-12-10' } });
+    expect(bind.body).toMatchObject({ status: 'Documents pending', coverNote: { no: `CN-${no}`, at: NOW.toISOString() } });
+    // Input task: the result and the cover note go on the card, then the task is completed with DONE.
+    expect(store.tasks.at(-1)).toMatchObject({
+      taskName: 'Binding Approval', action: 'DONE', comment: 'Dilani Wickramasinghe',
+      fields: { f_coverStart: '2026-12-10', f_bindingResult: 'Approved', g_coverNoteNo: `CN-${no}`, g_coverNoteAt: NOW.toISOString() }
+    });
+    const coverUrl = store.tasks.at(-1)!.fields.g_coverNoteUrl as string;
+    expect(coverUrl).toMatch(new RegExp(`^http://localhost:4000/api/cover-notes/CN-${no}\\.pdf\\?sig=`));
+    const pdf = await request(app).get(coverUrl.replace('http://localhost:4000', ''));
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers['content-type']).toBe('application/pdf');
+    expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
+    expect((await request(app).get(`/api/cover-notes/CN-${no}.pdf?sig=forged`)).status).toBe(404);
+    expect((await request(app).get(`/api/requests/${no}`).set(auth(partner))).body).toMatchObject({ status: 'Documents pending', coverNote: { no: `CN-${no}`, url: coverUrl }, documentsStatus: { photos: 'Pending', valuation: 'Pending', proposal: 'Pending' } });
+
+    // Not in the upload queue, and the upload is refused, until ASIB has all three documents.
+    expect((await request(app).get('/api/insurer/queue?type=uploads').set(auth(insurerA))).body).toHaveLength(0);
+    const early = await request(app).post(`/api/insurer/requests/${no}/policy`).set(auth(insurerA))
+      .field('policyNo', 'A/MV/26/000101').field('startDate', '2026-12-10').field('endDate', '2027-12-09')
+      .attach('policyPdf', Buffer.from('%PDF-1.4'), { filename: 'policy.pdf', contentType: 'application/pdf' });
+    expect(early.status).toBe(409);
+    expect(early.body.error.code).toBe('NOT_READY');
+
+    const asib = await signIn(app, client, 'AU-01');
+    expect((await request(app).post(`/api/asib/requests/${no}/documents`).set(auth(partner)).send({ photos: true })).status).toBe(403);
+    const partial = await request(app).post(`/api/asib/requests/${no}/documents`).set(auth(asib)).send({ photos: true, valuation: true });
+    expect(partial.body).toMatchObject({ status: 'Documents pending', documentsStatus: { photos: 'Received', valuation: 'Received', proposal: 'Pending', updatedBy: 'Shehani Wickramasinghe' } });
+    expect(store.tasks.at(-1)!.taskName).toBe('Binding Approval');
+    const all = await request(app).post(`/api/asib/requests/${no}/documents`).set(auth(asib)).send({ proposal: true });
+    expect(all.body).toMatchObject({ status: 'Awaiting policy', documentsStatus: { photos: 'Received', valuation: 'Received', proposal: 'Received' } });
+    expect(store.tasks.at(-1)).toMatchObject({ workflow: 'WF-01', taskName: 'Awaiting Documents', action: 'DONE', comment: 'Shehani Wickramasinghe', fields: { g_docPhotos: 'Received', g_docValuation: 'Received', g_docProposal: 'Received', g_docsUpdatedBy: 'Shehani Wickramasinghe' } });
+    expect((await request(app).post(`/api/asib/requests/${no}/documents`).set(auth(asib)).send({ proposal: false })).status).toBe(409);
     expect((await request(app).get('/api/insurer/queue?type=uploads').set(auth(insurerA))).body).toHaveLength(1);
 
     const badDates = await request(app).post(`/api/insurer/requests/${no}/policy`).set(auth(insurerA))
@@ -172,7 +223,52 @@ describe('Gateway v2 API (mock mode)', () => {
 
     // Every write left an audit row.
     const actions = (await store.listAudit()).map((a) => a.action).reverse();
-    expect(actions).toEqual(['Created quote', 'Sent consent OTP', 'Consent code incorrect', 'Consent code incorrect', 'Sent consent OTP', 'Consent code incorrect', 'Consent verified', 'Approved binding', 'Uploaded policy']);
+    expect(actions).toEqual(['Created quote', 'Sent consent OTP', 'Consent code incorrect', 'Consent code incorrect', 'Sent consent OTP', 'Consent code incorrect', 'Consent verified', 'Approved binding', 'Cover note issued', 'Updated documents', 'Updated documents', 'Uploaded policy']);
+    const timeline = detail.body.timeline.map((e: any) => e.label);
+    expect(timeline).toEqual(expect.arrayContaining(['Cover note issued', 'Vehicle photos received', 'Valuation report received', 'Signed proposal received', 'Policy issued']));
+  });
+
+  it('binding decline writes f_bindingResult Rejected and issues no cover note', async () => {
+    const { app, client, store, gateway } = setup();
+    const partner = await signIn(app, client, 'FU-01');
+    const no = (await request(app).post('/api/requests').set(auth(partner)).send(submitBody())).body.requestNo;
+    await request(app).post(`/api/requests/${no}/consent/send`).set(auth(partner));
+    await request(app).post(`/api/requests/${no}/consent/verify`).set(auth(partner)).send({ code: CONSENT_CODE });
+    const insurer = await signIn(app, client, 'IU-01');
+    const res = await request(app).post(`/api/insurer/requests/${no}/binding`).set(auth(insurer)).send({ decision: 'reject', note: 'Need the valuation first' });
+    expect(res.body).toEqual({ status: 'Declined' });
+    expect(store.tasks.at(-1)).toMatchObject({ taskName: 'Binding Approval', action: 'DONE', fields: { f_bindingResult: 'Rejected' } });
+    expect(store.tasks.at(-1)!.fields).not.toHaveProperty('g_coverNoteNo');
+    expect((await gateway.store.getRequest(no))!.coverNote).toBeUndefined();
+  });
+
+  it('saves the creator\'s EPF on new requests', async () => {
+    const { app, client } = setup();
+    const partner = await signIn(app, client, 'FU-01');
+    const no = (await request(app).post('/api/requests').set(auth(partner)).send(submitBody())).body.requestNo;
+    expect((await request(app).get(`/api/requests/${no}`).set(auth(partner))).body.createdBy).toEqual({ userCode: 'FU-01', name: 'Nadeesha Fernando', epfNo: 'BOC-10482' });
+  });
+
+  it('management users (All branches) see every branch and the dashboard but cannot quote', async () => {
+    const { app, client } = setup();
+    const colombo = await signIn(app, client, 'FU-01');
+    const kandy = await signIn(app, client, 'FU-02');
+    await request(app).post('/api/requests').set(auth(colombo)).send(submitBody());
+    await request(app).post('/api/requests').set(auth(kandy)).send(submitBody());
+    const manager = await signIn(app, client, 'FU-03');
+    const price = await request(app).post('/api/quotes/price').set(auth(manager)).send(quote);
+    expect(price.status).toBe(403);
+    expect(price.body.error.code).toBe('NOT_AUTHORISED');
+    expect((await request(app).post('/api/requests').set(auth(manager)).send(submitBody())).status).toBe(403);
+    expect((await request(app).get('/api/requests').set(auth(manager))).body.map((r: any) => r.branch).sort()).toEqual(['Colombo 02', 'Kandy City']);
+    const dash = await request(app).get('/api/partner/dashboard?period=month').set(auth(manager));
+    expect(dash.status).toBe(200);
+    expect(dash.body).toMatchObject({ period: 'month', scope: { partnerCode: 'FP-01', allBranches: true }, kpis: { policiesPending: 2, policiesCompleted: 0 } });
+    expect(dash.body.branches.map((b: any) => b.branch)).toEqual(['Colombo 02', 'Kandy City']);
+    // A branch user's dashboard is their branch only.
+    const own = await request(app).get('/api/partner/dashboard').set(auth(kandy));
+    expect(own.body.kpis.policiesPending).toBe(1);
+    expect(own.body.branches.map((b: any) => b.branch)).toEqual(['Kandy City']);
   });
 
   it('customer says No: referred to the underwriter, who approves with a loading; consent comes after', async () => {
@@ -210,7 +306,12 @@ describe('Gateway v2 API (mock mode)', () => {
     expect((await request(app).get('/api/requests?requestNo=IBG-2026-01481').set(auth(kandy))).body).toEqual([]);
     expect((await request(app).get('/api/requests?from=yesterday').set(auth(asib))).status).toBe(422);
     const overview = await request(app).get('/api/asib/overview').set(auth(asib));
-    expect(overview.body).toMatchObject({ openSubmissions: 2, quotesToday: 2, pipeline: { awaitingConsent: { count: 2 } } });
+    expect(overview.body).toMatchObject({
+      openSubmissions: 2, quotesToday: 2, pipeline: { awaitingConsent: { count: 2 }, documentsPending: { count: 0 }, awaitingPolicy: { count: 0 } },
+      // Fake directory: Bank of Ceylon Colombo 02, Kandy City and Head office.
+      branches: { count: 3, note: 'Across 1 partner' },
+      averageTurnaround: { minutes: null, label: '—' }
+    });
     const queue = await request(app).get('/api/asib/queue').set(auth(asib));
     expect(queue.body[0].pathway).toBe('Macro');
 
@@ -218,7 +319,7 @@ describe('Gateway v2 API (mock mode)', () => {
     expect(patched.body).toMatchObject({ code: 'INS-B', pricingMethod: 'API' });
     const priced = await request(app).post('/api/quotes/price').set(auth(partner)).send(quote);
     expect(priced.body.quotes).toHaveLength(6);
-    expect(priced.body.unavailable).toEqual([{ insurerCode: 'INS-B', insurerName: 'Insurer B', reason: 'Insurer B pricing API is not configured.' }]);
+    expect(priced.body.unavailable).toEqual([{ insurerCode: 'INS-B', insurerName: 'Orient Insurance', reason: 'Orient Insurance pricing API is not configured.' }]);
 
     expect((await request(app).get('/api/asib/audit').set(auth(partner))).status).toBe(403);
     expect((await request(app).get('/api/asib/audit').set(auth(asib))).body[0].action).toBe('Updated insurer settings');
@@ -232,7 +333,7 @@ describe('Gateway v2 API (mock mode)', () => {
     const partner = await signIn(app, client, 'FU-01');
     const priced = await request(app).post('/api/quotes/price').set(auth(partner)).send(quote);
     expect(priced.body.quotes.some((q: any) => q.insurerCode === 'INS-A')).toBe(false);
-    expect(priced.body.unavailable).toContainEqual({ insurerCode: 'INS-A', insurerName: 'Insurer A', reason: 'Insurer workbook could not price this vehicle.' });
+    expect(priced.body.unavailable).toContainEqual({ insurerCode: 'INS-A', insurerName: 'Fairfirst Insurance', reason: 'Insurer workbook could not price this vehicle.' });
 
     const asib = await signIn(app, client, 'AU-01');
     const exceptions = await request(app).get('/api/pricing-exceptions').set(auth(asib));
@@ -263,7 +364,7 @@ describe('Gateway v2 API (mock mode)', () => {
     const approver = await signIn(app, client, 'AU-02');
     const approved = await request(app).post(`/api/pricing-versions/${id}/approve`).set(auth(approver)).send({ decision: 'approve' });
     expect(approved.body).toMatchObject({ status: 'Live', approvedBy: { name: 'Ravindu Kumarasinghe' } });
-    expect(store.tasks.at(-1)).toMatchObject({ workflow: 'WF-04', taskName: 'Approve Version', action: 'APPROVED', comment: 'Ravindu Kumarasinghe' });
+    expect(store.tasks.at(-1)).toMatchObject({ workflow: 'WF-04', taskName: 'Approve Version', action: 'DONE', comment: 'Ravindu Kumarasinghe', fields: { approvalResult: 'Approved' } });
 
     const partner = await signIn(app, client, 'FU-01');
     const priced = await request(app).post('/api/quotes/price').set(auth(partner)).send(quote);

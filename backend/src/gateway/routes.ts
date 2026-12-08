@@ -9,9 +9,10 @@ import { z } from 'zod';
 import { requireRole, sessionUser } from '../auth/middleware.js';
 import { ApiError } from '../errors.js';
 import type { SessionUser } from '../types.js';
-import { ADD_ON_CODES, ADD_ON_NAMES, DESIGN_CATEGORIES } from './pricing/motorRating.js';
+import { ADD_ON_CODES, ADD_ON_NAMES, DESIGN_CATEGORIES, OFFERED_ADD_ONS, USAGES, type Usage } from './pricing/motorRating.js';
+import { partnerDashboard, PERIODS } from './partnerDashboard.js';
 import { PREQUAL_QUESTIONS, type GatewayService, type UploadedFile } from './service.js';
-import type { Actor, Scope } from './types.js';
+import { REQUEST_STATUSES, type Actor, type RequestStatus, type Scope } from './types.js';
 
 const quoteSchema = z.object({
   policyType: z.enum(['Individual', 'Corporate']),
@@ -21,7 +22,7 @@ const quoteSchema = z.object({
   year: z.coerce.number().int().min(1950, 'Enter the year of manufacture.').max(2100),
   value: z.coerce.number().positive('Enter the vehicle value.').max(1_000_000_000),
   driverAge: z.coerce.number().int().min(17, 'Driver must be 17 or older.').max(100),
-  usage: z.enum(['Private', 'Business']),
+  usage: z.enum(USAGES as [Usage, ...Usage[]], { message: 'Choose Private, Hiring or Rent.' }),
   claimsLast3Years: z.coerce.number().int().min(0).max(20),
   addOns: z.array(z.enum(ADD_ON_CODES as [string, ...string[]])).default([]),
   prequal: z.array(z.boolean()).length(5)
@@ -87,22 +88,31 @@ const versionSchema = z.object({
 
 /** Optional list filters: ?status=Binding&from=2026-12-01&to=2026-12-31&requestNo=IBG-... */
 const filterSchema = z.object({
-  status: z.enum(['Quoting', 'Awaiting consent', 'Referred', 'Binding', 'Policy issued', 'Declined', 'Expired']).optional(),
+  status: z.enum(REQUEST_STATUSES as [RequestStatus, ...RequestStatus[]]).optional(),
   from: z.string().date().optional(),
   to: z.string().date().optional(),
   requestNo: z.string().max(40).optional()
 });
 
+const documentsSchema = z.object({ photos: z.boolean().optional(), valuation: z.boolean().optional(), proposal: z.boolean().optional() }).strict();
+
 const approveSchema = z.object({ decision: z.enum(['approve', 'reject']), comment: z.string().trim().max(500).optional() });
 
 export function actorOf(user: SessionUser): Actor {
-  return { userCode: user.userCode || user.email, name: user.name, role: user.role };
+  return { userCode: user.userCode || user.email, name: user.name, role: user.role, ...(user.epfNo ? { epfNo: user.epfNo } : {}) };
 }
+
+export const isManagement = (user: SessionUser) => user.role === 'finance' && user.access === 'All branches';
 
 export function scopeOf(user: SessionUser): Scope {
   if (user.role === 'asib') return { kind: 'asib' };
   if (user.role === 'insurer') return { kind: 'insurer', insurerCode: user.insurerCode ?? '' };
-  return { kind: 'partner', partnerCode: user.partnerCode ?? '', branch: user.branch ?? '' };
+  return { kind: 'partner', partnerCode: user.partnerCode ?? '', branch: user.branch ?? '', ...(isManagement(user) ? { allBranches: true } : {}) };
+}
+
+/** Partner management users ("All branches") see the dashboard and policies; they cannot quote. */
+function refuseManagement(req: Request) {
+  if (isManagement(sessionUser(req))) throw new ApiError('NOT_AUTHORISED', 'Management users cannot create quotes. Ask a branch user to quote.');
 }
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -143,14 +153,18 @@ export function createGatewayRoutes(service: GatewayService, uploadDirectory: st
   router.get('/gateway/meta', requireRole('finance', 'insurer', 'asib'), route(async () => ({
     categories: Object.keys(DESIGN_CATEGORIES),
     prequalQuestions: PREQUAL_QUESTIONS,
-    addOns: ADD_ON_CODES.map((code) => ({ code, name: ADD_ON_NAMES[code] })),
+    addOns: OFFERED_ADD_ONS.map((code) => ({ code, name: ADD_ON_NAMES[code] })),
     insurers: (await service.listInsurers()).filter((i) => i.active).map((i) => ({ code: i.code, name: i.name }))
   })));
 
   // ---------- Partner ----------
-  router.post('/quotes/price', requireRole('finance', 'asib'), route(async (req) => service.price(quoteSchema.parse(req.body) as never)));
+  router.post('/quotes/price', requireRole('finance', 'asib'), route(async (req) => {
+    refuseManagement(req);
+    return service.price(quoteSchema.parse(req.body) as never);
+  }));
 
   router.post('/requests', requireRole('finance'), route(async (req) => {
+    refuseManagement(req);
     const { user, actor } = ctx(req);
     const body = submitSchema.parse(req.body);
     return service.submit(actor, {
@@ -210,7 +224,27 @@ export function createGatewayRoutes(service: GatewayService, uploadDirectory: st
   router.get('/policies', requireRole('finance', 'insurer', 'asib'), route(async (req) => service.listPolicies(ctx(req).scope, filterSchema.parse(req.query))));
   router.get('/policies/:no', requireRole('finance', 'insurer', 'asib'), route(async (req) => service.getPolicy(ctx(req).scope, param(req, 'no'))));
 
+  /** Partner management dashboard (a branch user sees their branch; "All branches" sees the partner). */
+  router.get('/partner/dashboard', requireRole('finance'), route(async (req) => {
+    const period = z.enum(PERIODS).catch('year').parse(req.query.period);
+    return partnerDashboard(service, ctx(req).scope, period);
+  }));
+
+  /** Cover note PDF: a signed link (written to the WF-01 card), so it opens without a session. */
+  router.get('/cover-notes/:file', async (req, res, next) => {
+    try {
+      const file = param(req, 'file');
+      if (!service.coverNotes.verify(file, String(req.query.sig ?? ''))) throw new ApiError('LINK_INVALID', 'This cover note link is not valid.');
+      const pdf = await service.coverNotes.read(file);
+      if (!pdf) throw new ApiError('LINK_INVALID', 'Cover note not found.');
+      res.status(200).set({ 'content-type': 'application/pdf', 'content-disposition': `inline; filename="${file}"`, 'cache-control': 'private, no-store' }).send(pdf);
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // ---------- ASIB ----------
+  router.post('/asib/requests/:no/documents', requireRole('asib'), route(async (req) => service.updateDocuments(ctx(req).actor, param(req, 'no'), documentsSchema.parse(req.body))));
   router.get('/asib/overview', requireRole('asib'), route(async () => service.asibOverview()));
   router.get('/asib/queue', requireRole('asib'), route(async () => service.asibQueue()));
   router.get('/asib/insurers', requireRole('asib'), route(async () => service.listInsurers()));
