@@ -1,9 +1,15 @@
 /**
- * Gateway v2 end-to-end run, through the real Express routes and GatewayService:
- *   1. Partner signs in (/login, User ID)          5. Customer consent verified -> Binding
- *   2. POST /api/quotes/price (every insurer)       6. Insurer signs in, approves binding (Binding Approval)
- *   3. POST /api/requests (chosen quote)            7. Insurer uploads policy PDF (Awaiting Policy Upload)
- *   4. Consent code sent                            8. Request status is "Policy issued", policy visible
+ * Gateway v2 end-to-end run, through the real Express routes and GatewayService (round 2 flow):
+ *   1. Partner signs in (/login, User ID)          7. Policy upload refused while documents are pending
+ *   2. POST /api/quotes/price (every insurer)       8. ASIB marks photos, valuation, proposal received
+ *   3. POST /api/requests (chosen quote)               (Documents pending until the third; then the
+ *   4. Consent code sent                               "Awaiting Documents" task is done: Awaiting policy)
+ *   5. Customer consent verified -> Binding         9. Insurer uploads policy PDF (Awaiting Policy Upload)
+ *   6. Insurer approves binding (Input task,       10. Request status is "Policy issued", policy visible
+ *      f_bindingResult, DONE): cover note issued,  11. Management user (All branches) opens the dashboard
+ *      status Documents pending                        and cannot quote
+ *
+ *   Users: E2E_PARTNER (FU-01), E2E_INSURER (IU-01), E2E_ASIB_DOCS (AU-01), E2E_MANAGER (FU-03).
  *
  *   npm run e2e                  mock mode (default): in-memory store, fake user directory. Writes nothing.
  *   GATEWAY_MODE=wh24 npm run e2e -- --live
@@ -14,24 +20,20 @@
  * Never prints secrets, sign-in or consent codes, or full mobile numbers.
  */
 import request from 'supertest';
+import { mkdtempSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { createApp, createGatewayStore } from '../src/app.js';
 import { config } from '../src/config.js';
-import { DEFAULT_PRICING_WORKBOOK, InsurerRegistry } from '../src/gateway/insurers/registry.js';
-import { GatewayService } from '../src/gateway/service.js';
 import { loadGatewayWh24Config, placeholdersLeft } from '../src/gateway/wh24/gatewayConfig.js';
-import { Wh24Rest } from '../src/gateway/wh24/rest.js';
-import { FakeWorkHub24Client } from '../src/wh24/fakeClient.js';
-import { HttpWorkHub24Client } from '../src/wh24/httpClient.js';
-import { MemoryOffersRepository, MemoryOtpAttemptsRepository } from '../src/services/offersStore.js';
-import { getChallengeCardId } from '../src/auth/loginChallenges.js';
 
 const live = config.GATEWAY_MODE === 'wh24';
 if (live) {
   const left = placeholdersLeft(loadGatewayWh24Config());
   if (left.length) {
-    console.error(`GATEWAY_MODE=wh24: ${left.length} TODO_FROM_REN placeholders left in backend/config/gateway-wh24.json (first: ${left[0]}). Nothing was sent.`);
+    console.error(`GATEWAY_MODE=wh24: ${left.length} TODO_FROM_REN placeholders left in backend/config/gateway-wh24.json. Nothing was sent.`);
+    for (const path of left) console.error(`  TODO_FROM_REN  ${path}`);
     process.exit(2);
   }
   if (!process.argv.includes('--live')) {
@@ -40,16 +42,37 @@ if (live) {
   }
 }
 
+// Imported only after the WorkHub24 check: src/app.ts builds its default app (and store) when loaded.
+const { createApp, createGatewayStore } = await import('../src/app.js');
+const { DEFAULT_PRICING_WORKBOOK, InsurerRegistry } = await import('../src/gateway/insurers/registry.js');
+const { CoverNoteStore } = await import('../src/gateway/coverNote.js');
+const { GatewayService } = await import('../src/gateway/service.js');
+const { Wh24Rest } = await import('../src/gateway/wh24/rest.js');
+const { FakeWorkHub24Client } = await import('../src/wh24/fakeClient.js');
+const { HttpWorkHub24Client } = await import('../src/wh24/httpClient.js');
+const { MemoryOffersRepository, MemoryOtpAttemptsRepository } = await import('../src/services/offersStore.js');
+const { getChallengeCardId } = await import('../src/auth/loginChallenges.js');
+
 const PARTNER = process.env.E2E_PARTNER ?? 'FU-01';
 const INSURER = process.env.E2E_INSURER ?? 'IU-01';
 const INSURER_CODE = process.env.E2E_INSURER_CODE ?? 'INS-A';
+const ASIB_DOCS = process.env.E2E_ASIB_DOCS ?? 'AU-01';
+const MANAGER = process.env.E2E_MANAGER ?? 'FU-03';
 
 // Mock mode keeps the consent code in memory for the script; it is never printed.
 let lastConsentCode = '';
 const directory = live ? new HttpWorkHub24Client() : new FakeWorkHub24Client();
 const store = createGatewayStore();
-const gateway = new GatewayService(store, new InsurerRegistry(), live ? {} : { codeGenerator: () => (lastConsentCode = String(Math.floor(100000 + Math.random() * 900000))) });
-const app = createApp({ wh24Client: directory, offersRepository: new MemoryOffersRepository(), otpAttemptsRepository: new MemoryOtpAttemptsRepository(), gateway });
+// Mock mode writes cover notes to a temporary folder; WorkHub24 mode keeps them in backend/data/cover-notes.
+const gateway = new GatewayService(store, new InsurerRegistry(), live ? {} : {
+  codeGenerator: () => (lastConsentCode = String(Math.floor(100000 + Math.random() * 900000))),
+  coverNotes: new CoverNoteStore(mkdtempSync(join(tmpdir(), 'ibg-e2e-cover-notes-')), config.BACKEND_PUBLIC_URL, 'e2e-mock-secret')
+});
+const makeApp = () => createApp({ wh24Client: directory, offersRepository: new MemoryOffersRepository(), otpAttemptsRepository: new MemoryOtpAttemptsRepository(), gateway });
+const app = makeApp();
+// /login allows 5 sign-ins a minute per client and this run signs in 6 users: the last one signs in
+// through a second app instance (same gateway, directory and session store), so the limit stays as it is.
+const secondApp = makeApp();
 const rest = live ? new Wh24Rest({ baseUrl: config.WH24_BASE_URL, tenant: config.WH24_TENANT_ID, clientId: config.WH24_CLIENT_ID, clientSecret: config.WH24_CLIENT_SECRET, grantType: config.WH24_GRANT_TYPE }) : null;
 
 interface Row { step: string; result: 'PASS' | 'FAIL'; detail: string }
@@ -87,10 +110,10 @@ async function wf02Code(challengeId: string): Promise<string> {
   return String(card.oTPCode ?? '');
 }
 
-async function signIn(userCode: string, next: string): Promise<string> {
-  const sent = await request(app).post('/api/auth/request-otp').send({ mode: 'emp', value: userCode, next });
+async function signIn(userCode: string, next: string, via: typeof app = app): Promise<string> {
+  const sent = await request(via).post('/api/auth/request-otp').send({ mode: 'emp', value: userCode, next });
   expectStatus(sent, 200, 'request-otp');
-  const verified = await request(app).post('/api/auth/verify-otp').send({ challengeId: sent.body.challengeId, code: await wf02Code(sent.body.challengeId) });
+  const verified = await request(via).post('/api/auth/verify-otp').send({ challengeId: sent.body.challengeId, code: await wf02Code(sent.body.challengeId) });
   expectStatus(verified, 200, 'verify-otp');
   return verified.body.token as string;
 }
@@ -114,6 +137,7 @@ async function main() {
   let partner = '';
   let insurer = '';
   let requestNo = '';
+  let asib = '';
   const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
   await step('Partner signs in (/login)', async () => {
@@ -131,13 +155,13 @@ async function main() {
         .field('version', `INS-A-e2e-${Date.now()}`)
         .attach('file', workbook, { filename: 'Insurer_A_Motor_Pricing.xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       expectStatus(upload, 200, 'pricing workbook upload');
-      if (upload.body.status !== 'Testing' || upload.body.test.failed !== 0) throw new Error('Insurer A workbook did not pass all 12 tests.');
+      if (upload.body.status !== 'Testing' || upload.body.test.failed !== 0) throw new Error('Fairfirst Insurance workbook did not pass all 12 tests.');
       uploadedVersion = upload.body.version;
 
       const approver = await signIn(process.env.E2E_ASIB_APPROVER ?? 'AU-02', '/a/pricing');
       const approval = await request(app).post(`/api/pricing-versions/${upload.body.id}/approve`).set(auth(approver)).send({ decision: 'approve' });
       expectStatus(approval, 200, 'pricing workbook approval');
-      if (approval.body.status !== 'Live') throw new Error('Insurer A workbook did not become Live.');
+      if (approval.body.status !== 'Live') throw new Error('Fairfirst Insurance workbook did not become Live.');
     }
 
     const res = await request(app).post('/api/quotes/price').set(auth(partner)).send(quote);
@@ -178,17 +202,50 @@ async function main() {
     return 'Awaiting OTP Verification DONE (Verified) · status Binding';
   });
 
-  await step('Insurer approves binding', async () => {
+  await step('Insurer approves binding: cover note issued', async () => {
     insurer = await signIn(INSURER, '/i/bindings');
     const queue = await request(app).get('/api/insurer/queue?type=bindings').set(auth(insurer));
     expectStatus(queue, 200, 'queue');
     if (!queue.body.some((r: { requestNo: string }) => r.requestNo === requestNo)) throw new Error('request not in the insurer binding queue');
     const res = await request(app).post(`/api/insurer/requests/${requestNo}/binding`).set(auth(insurer)).send({ decision: 'approve', coverStart: new Date().toISOString().slice(0, 10), note: 'e2e' });
     expectStatus(res, 200, 'binding');
-    return 'Binding Approval APPROVED';
+    if (res.body.status !== 'Documents pending') throw new Error(`status ${res.body.status}`);
+    const note = res.body.coverNote as { no: string; url: string } | undefined;
+    if (!note || note.no !== `CN-${requestNo}`) throw new Error('no cover note in the binding response');
+    const url = new URL(note.url);
+    const pdf = await request(app).get(`${url.pathname}${url.search}`);
+    expectStatus(pdf, 200, 'cover note download');
+    if (!Buffer.isBuffer(pdf.body) || pdf.body.subarray(0, 5).toString() !== '%PDF-') throw new Error('cover note is not a PDF');
+    return `Binding Approval DONE (f_bindingResult Approved) · ${note.no} (${pdf.body.length} bytes, signed link) · Documents pending`;
+  });
+
+  await step('Policy upload refused before documents', async () => {
+    const start = new Date().toISOString().slice(0, 10);
+    const res = await request(app).post(`/api/insurer/requests/${requestNo}/policy`).set(auth(insurer))
+      .field('policyNo', `E2E/${requestNo}`).field('startDate', start).field('endDate', start)
+      .attach('policyPdf', Buffer.from('%PDF-1.4 e2e'), { filename: 'e2e-policy.pdf', contentType: 'application/pdf' });
+    if (res.status !== 409 || res.body?.error?.code !== 'NOT_READY') throw new Error(`expected 409 NOT_READY, got HTTP ${res.status}`);
+    const uploads = await request(app).get('/api/insurer/queue?type=uploads').set(auth(insurer));
+    if (uploads.body.some((r: { requestNo: string }) => r.requestNo === requestNo)) throw new Error('request is in the upload queue too early');
+    return '409 NOT_READY · not in the upload queue';
+  });
+
+  await step('ASIB marks documents received', async () => {
+    asib = await signIn(ASIB_DOCS, '/a/queue');
+    const seen: string[] = [];
+    for (const key of ['photos', 'valuation', 'proposal'] as const) {
+      const res = await request(app).post(`/api/asib/requests/${requestNo}/documents`).set(auth(asib)).send({ [key]: true });
+      expectStatus(res, 200, `documents ${key}`);
+      const expected = key === 'proposal' ? 'Awaiting policy' : 'Documents pending';
+      if (res.body.status !== expected) throw new Error(`after ${key}: status ${res.body.status}, expected ${expected}`);
+      seen.push(`${key} -> ${res.body.status}`);
+    }
+    return `${seen.join(' · ')} (Awaiting Documents DONE)`;
   });
 
   await step('Insurer uploads policy', async () => {
+    const uploads = await request(app).get('/api/insurer/queue?type=uploads').set(auth(insurer));
+    if (!uploads.body.some((r: { requestNo: string }) => r.requestNo === requestNo)) throw new Error('request not in the upload queue');
     const start = new Date().toISOString().slice(0, 10);
     const end = new Date(Date.now() + 364 * 86_400_000).toISOString().slice(0, 10);
     const res = await request(app).post(`/api/insurer/requests/${requestNo}/policy`).set(auth(insurer))
@@ -202,9 +259,24 @@ async function main() {
     const res = await request(app).get(`/api/requests/${requestNo}`).set(auth(partner));
     expectStatus(res, 200, 'request detail');
     if (res.body.status !== 'Policy issued') throw new Error(`status ${res.body.status}`);
+    const labels = (res.body.timeline as { label: string }[]).map((e) => e.label);
+    for (const label of ['Cover note issued', 'Vehicle photos received', 'Valuation report received', 'Signed proposal received', 'Policy issued']) {
+      if (!labels.includes(label)) throw new Error(`timeline has no "${label}"`);
+    }
     const policies = await request(app).get('/api/policies').set(auth(partner));
     if (!policies.body.some((p: { requestNo: string }) => p.requestNo === requestNo)) throw new Error('policy not listed for the partner');
-    return `${requestNo} · Policy issued · policy visible to the partner`;
+    return `${requestNo} · Policy issued · timeline complete · policy visible to the partner`;
+  });
+
+  await step('Management user: dashboard, no quoting', async () => {
+    const manager = await signIn(MANAGER, '/p/dashboard', secondApp);
+    const dash = await request(app).get('/api/partner/dashboard?period=month').set(auth(manager));
+    expectStatus(dash, 200, 'dashboard');
+    if (!dash.body.scope?.allBranches) throw new Error(`${MANAGER} is not an All branches user`);
+    const price = await request(app).post('/api/quotes/price').set(auth(manager)).send(quote);
+    if (price.status !== 403 || price.body?.error?.code !== 'NOT_AUTHORISED') throw new Error(`price: expected 403 NOT_AUTHORISED, got HTTP ${price.status}`);
+    const k = dash.body.kpis;
+    return `${MANAGER}: ${k.policiesCompleted} completed, ${k.policiesPending} pending, turnaround ${k.averageTurnaround.label} · price refused (403)`;
   });
 }
 
