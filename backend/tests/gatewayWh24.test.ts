@@ -63,13 +63,29 @@ const sample = (over: Partial<GatewayRequest> = {}): GatewayRequest => ({
   ...over
 });
 
-/** A Requests view row: the WF-01 card fields, with its JSON and card id columns. */
-const requestRow = (r: GatewayRequest) => ({ 'id:fields.WF-01.requestJson': JSON.stringify(r), 'id:viewColumns.cardId': cardIdOf(r.requestNo) });
+/** A requests view row: the ds_request fields, with datastore record ID. */
+const requestRow = (r: GatewayRequest) => ({
+  'id:fields.ds_request.requestNo': r.requestNo,
+  'id:fields.ds_request.cardId': r.cardId ?? cardIdOf(r.requestNo),
+  'id:fields.ds_request.status': r.status,
+  'id:fields.ds_request.partnerCode': r.partnerCode,
+  'id:fields.ds_request.branch': r.branch,
+  'id:fields.ds_request.insurerCode': r.quote.insurerCode,
+  'id:fields.ds_request.customerName': r.customer.name,
+  'id:fields.ds_request.vehicleSummary': `${r.vehicle.make} ${r.vehicle.model} ${r.vehicle.year}`,
+  'id:fields.ds_request.plan': r.quote.planName,
+  'id:fields.ds_request.premium': r.referral?.revisedPremium ?? r.quote.final,
+  'id:fields.ds_request.createdAt': r.createdAt,
+  'id:fields.ds_request.updatedAt': r.updatedAt,
+  'id:fields.ds_request.referralCardId': r.referralCardId ?? '',
+  'id:fields.ds_request.requestJson': JSON.stringify(r),
+  'id:viewColumns.recordId': r.requestRecordId ?? '400'
+});
 
 describe('Gateway WorkHub24 mode: one view per source, filtered in the backend', () => {
   it('refuses to start while the config still has TODO_FROM_REN placeholders, and uses .env.local for the user views', () => {
     const cfg = loadGatewayWh24Config(undefined, {});
-    expect(Object.keys(cfg.views).sort()).toEqual(['asibUsers', 'auditLog', 'financeUsers', 'insurerUsers', 'insurers', 'policies', 'pricingVersions', 'quotes', 'referrals', 'requests', 'taskHistory']);
+    expect(Object.keys(cfg.views).sort()).toEqual(['asibUsers', 'auditLog', 'financeUsers', 'insurerUsers', 'insurers', 'openTasks', 'policies', 'pricingVersions', 'quotes', 'requests', 'taskHistory']);
     expect(placeholdersLeft(cfg).some((p) => p.startsWith('viewPlaceholders'))).toBe(false);
     expect(() => new Wh24GatewayStore(rest(fakeFetch(() => ({ body: {} })).fn), cfg)).toThrow(/TODO_FROM_REN left/);
     const fromEnv = loadGatewayWh24Config(undefined, { WH24_VIEW_FINANCE_USERS: '901', WH24_VIEW_TASKS: '902' });
@@ -78,13 +94,15 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     expect(fromEnv.views.asibUsers).toBe(TODO);
   });
 
-  it('creates the WF-01 card and the ds_quote row, with a capital-B Bearer token', async () => {
-    const { fn, calls } = fakeFetch((c) => (c.url.includes('/datatables/') ? { body: { id: 77 } } : { body: { id: 1234 } }));
+  it('creates the WF-01 card, ds_request mirror and ds_quote row, with a capital-B Bearer token', async () => {
+    const { fn, calls } = fakeFetch((c) => (c.url.includes('ds_request') ? { body: { id: 78 } } : c.url.includes('ds_quote') ? { body: { id: 77 } } : { body: { id: 1234 } }));
     const created = await new Wh24GatewayStore(rest(fn), filledConfig()).createRequest(sample());
-    expect(created).toMatchObject({ requestNo: 'IBG-2026-01234', cardId: '1234', quoteRecordId: '77' });
+    expect(created).toMatchObject({ requestNo: 'IBG-2026-01234', cardId: '1234', requestRecordId: '78', quoteRecordId: '77' });
     expect(calls.map(path)).toEqual([
       'POST /api/workflows/t1/id%3Aworkflows.WF-01/cards',
+      'POST /api/datatables/t1/id%3Adatastores.ds_request/records',
       'POST /api/datatables/t1/id%3Adatastores.ds_quote/records',
+      'PUT /api/datatables/t1/id%3Adatastores.ds_request/records/78',
       'PUT /api/workflows/t1/id%3Aworkflows.WF-01/cards/1234'
     ]);
     expect(calls.every((c) => c.auth === 'Bearer tok')).toBe(true);
@@ -96,10 +114,50 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
       'id:fields.WF-01.d_insurerEmail': 'quotes@insurer-a.lk',
       'id:fields.WF-01.d_bindingMethod': 'Portal'
     });
-    const requestJson = calls[2].body['id:fields.WF-01.requestJson'];
+    const requestJson = calls[4].body['id:fields.WF-01.requestJson'];
     expect(typeof requestJson).toBe('string');
     expect(requestJson.length).toBeLessThan(2_000);
-    expect(JSON.parse(requestJson)).not.toHaveProperty('vehicle');
+    expect(JSON.parse(requestJson)).toHaveProperty('vehicle');
+    expect(calls[1].body['id:fields.ds_request.requestJson'].length).toBeLessThan(2_000);
+  });
+
+  it("keeps a typical request's requestJson compact and under 2,000 characters", async () => {
+    const addOnPrices = [
+      { code: 'SRCC', name: 'Strike, riot and civil commotion', amount: 4_000, withTaxes: 4_720 },
+      { code: 'PA', name: 'Personal accident for driver and passengers', amount: 2_500, withTaxes: 2_950 },
+      { code: 'FLOOD', name: 'Flood, cyclone and natural perils', amount: 6_000, withTaxes: 7_080 }
+    ];
+    const typical = sample({
+      customer: { name: 'Kasun Perera', nic: '199012345678', mobile: '+94774567123', email: 'kasun.perera@example.lk', address: '12 Temple Road, Kandy' },
+      finance: { reference: 'LF/2026/004512', facilityAmount: 6_400_000 },
+      addOns: ['SRCC', 'PA'] as never,
+      quote: {
+        insurerCode: 'INS-A', insurerName: 'Insurer A', plan: 'COMP', planName: 'Comprehensive',
+        base: 200_000, loadings: { commercialUse: 0, vehicleAge: 4_000, youngDriver: 0, claims: 0 }, minimumTopUp: 0,
+        addOns: addOnPrices.slice(0, 2), addOnTotal: 6_500, net: 210_500, policyFee: 500, vat: 27_000, sscl: 2_565,
+        roadSafetyLevy: 0, taxes: 29_565, final: 240_565, addOnPrices,
+        referral: { refer: false, reasons: [] }, vehicleAge: 7, validUntil: '2026-12-08T23:59:59+05:30',
+        pricingVersion: 'INS-A-v1', sumInsured: 8_000_000, excess: 25_000, pricingMethod: 'Macro',
+        exclusions: ['Wear and tear, mechanical or electrical breakdown', 'Driving under the influence of alcohol or drugs', 'Use outside Sri Lanka', 'Racing, pace-making or speed testing']
+      } as never,
+      consent: { maskedMobile: '+94 77 ••• 7123', rounds: 1, attemptsLeft: 3, sentAt: '2026-12-08T04:05:00.000Z' },
+      timeline: [
+        { key: 'created', label: 'Quote created', at: '2026-12-08T04:00:00.000Z', by: 'Nadeesha Fernando', detail: 'Comprehensive quote from Insurer A for a 2019 Toyota Aqua with SRCC and PA add-ons.' },
+        { key: 'submitted', label: 'Submitted', at: '2026-12-08T04:04:00.000Z', by: 'Nadeesha Fernando', detail: 'Customer agreed to the quoted premium and terms.' },
+        { key: 'consent', label: 'Consent code sent', at: '2026-12-08T04:05:00.000Z', by: 'Nadeesha Fernando', detail: 'Code sent by SMS to the customer mobile on file.' }
+      ] as never
+    });
+    const { fn, calls } = fakeFetch((c) => ({ body: { id: c.url.includes('datatables') ? 78 : 1234 } }));
+    await new Wh24GatewayStore(rest(fn), filledConfig()).createRequest(typical);
+    const json = calls.find((c) => c.method === 'PUT' && c.url.includes('ds_request'))!.body['id:fields.ds_request.requestJson'] as string;
+    expect(json.length).toBeLessThan(2_000);
+    expect(json).not.toMatch(/\s{2}|\n/);
+    const parsed = JSON.parse(json);
+    expect(parsed.quote).not.toHaveProperty('exclusions');
+    expect(parsed.quote).not.toHaveProperty('addOnPrices');
+    expect(parsed).not.toHaveProperty('insurerEmail');
+    expect(parsed.quote.addOns[0]).not.toHaveProperty('name');
+    expect(parsed.timeline.every((event: object) => !('detail' in event))).toBe(true);
   });
 
   it('warns about oversized compact JSON without logging its contents', async () => {
@@ -111,9 +169,9 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
         documents: [{ kind: 'other', name: 'probe.txt', size: 1, url: `https://wh24.example/${'x'.repeat(2_100)}`, uploadedAt: '2026-12-08T04:00:00.000Z', uploadedBy: 'Nadeesha Fernando' }]
       });
       await new Wh24GatewayStore(rest(fn), filledConfig()).createRequest(request);
-      const update = calls.find((call) => call.method === 'PUT')!;
+      const update = calls.find((call) => call.method === 'PUT' && call.url.includes('WF-01'))!;
       const json = update.body['id:fields.WF-01.requestJson'];
-      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/WF-01 requestJson JSON is \d+ characters/));
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/requestJson JSON is \d+ characters/));
       expect(JSON.stringify(warn.mock.calls)).not.toContain('Customer detail must not be logged');
       expect(JSON.parse(json).timeline[0]).not.toHaveProperty('detail');
     } finally {
@@ -121,47 +179,25 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     }
   });
 
-  it('rebuilds missing or truncated request JSON from WF-01 mapped fields', async () => {
+  it('rebuilds missing or truncated request JSON from ds_request mapped fields', async () => {
     const cfg = filledConfig();
-    const f = cfg.fields['WF-01'];
+    const f = cfg.fields.ds_request;
     const mapped = (requestNo: string, requestJson?: string) => ({
       [f.requestNo]: requestNo,
       [f.status]: 'Awaiting consent',
+      [f.cardId]: '1234',
+      [f.partnerCode]: 'FP-01',
+      [f.branch]: 'Colombo 02',
+      [f.insurerCode]: 'INS-A',
+      [f.customerName]: 'Kasun Perera',
+      [f.vehicleSummary]: 'Toyota Aqua 2019',
+      [f.plan]: 'Comprehensive',
+      [f.premium]: '240565',
+      [f.createdAt]: '2026-12-08T04:00:00.000Z',
+      [f.updatedAt]: '2026-12-08T04:00:00.000Z',
+      [f.referralCardId]: '',
       [f.requestJson]: requestJson,
-      [f.a_partnerCode]: 'FP-01',
-      [f.a_partnerName]: 'Northgate Finance PLC',
-      [f.a_branch]: 'Colombo 02',
-      [f.a_createdBy]: 'Nadeesha Fernando',
-      [f.a_partnerEmail]: 'nadeesha.fernando@northgate.lk',
-      [f.a_partnerMobile]: '+94770000001',
-      [f.a_product]: 'Motor',
-      [f.a_policyType]: 'Individual',
-      [f.b_customerName]: 'Kasun Perera',
-      [f.b_customerNic]: '199012345678',
-      [f.b_customerMobile]: '+94774567123',
-      [f.b_customerAddress]: 'Kandy',
-      [f.c_vehicleCategory]: 'Motor car',
-      [f.c_make]: 'Toyota',
-      [f.c_model]: 'Aqua',
-      [f.c_year]: '2019',
-      [f.c_value]: '8000000',
-      [f.c_usage]: 'Private',
-      [f.c_registrationNo]: 'CAB-4521',
-      [f.c_chassisNo]: 'NHP10',
-      [f.c_engineNo]: '1NZ',
-      [f.c_financeRef]: 'LF/1',
-      [f.d_insurerCode]: 'INS-A',
-      [f.d_insurerName]: 'Insurer A',
-      [f.d_insurerEmail]: 'quotes@insurer-a.lk',
-      [f.d_bindingMethod]: 'Portal',
-      [f.d_plan]: 'Comprehensive',
-      [f.d_premium]: '240565',
-      [f.d_sumInsured]: '8000000',
-      [f.d_addOns]: 'SRCC, PA',
-      [f.e_agreement]: 'Yes',
-      [f.e_consentRound]: '1',
-      [f.f_policyPdf]: 'https://wh24.example/policy.pdf',
-      [cfg.viewColumns.cardId]: requestNo.endsWith('1234') ? '1234' : '1235'
+      [cfg.viewColumns.recordId]: requestNo.endsWith('1234') ? '1234' : '1235'
     });
     const { fn } = fakeFetch(() => ({ body: [
       mapped('IBG-2026-01234', '{"truncated":'),
@@ -174,13 +210,14 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     expect(requests[0]).toMatchObject({
       requestNo: 'IBG-2026-01234',
       status: 'Awaiting consent',
-      partnerEmail: 'nadeesha.fernando@northgate.lk',
-      customer: { name: 'Kasun Perera', nic: '199012345678' },
-      vehicle: { make: 'Toyota', model: 'Aqua', year: 2019, registrationNo: 'CAB-4521' },
-      quote: { insurerCode: 'INS-A', insurerName: 'Insurer A', plan: 'COMP', final: 240565, sumInsured: 8000000 },
-      consent: { rounds: 1 }
+      requestRecordId: '1234',
+      cardId: '1234',
+      partnerCode: 'FP-01',
+      branch: 'Colombo 02',
+      customer: { name: 'Kasun Perera' },
+      vehicle: { make: 'Toyota', model: 'Aqua', year: 2019 },
+      quote: { insurerCode: 'INS-A', plan: 'COMP', final: 240565 }
     });
-    expect(requests[0].documents).toMatchObject([{ kind: 'policy', url: 'https://wh24.example/policy.pdf' }]);
   });
 
   it('rebuilds a truncated policy JSON from ds_policy and its WF-01 request', async () => {
@@ -255,10 +292,13 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
 
   it('reads one request with GET card by id, not a view', async () => {
     const r = sample();
-    const { fn, calls } = fakeFetch(() => ({ body: { id: 1234, 'id:fields.WF-01.requestJson': JSON.stringify(r) } }));
-    const store = new Wh24GatewayStore(rest(fn), filledConfig());
+    const cfg = filledConfig();
+    const { fn, calls } = fakeFetch((call) => call.url.includes('/api/view/')
+      ? { body: [requestRow(r)] }
+      : { body: { id: 1234, 'id:fields.WF-01.requestJson': JSON.stringify(r) } });
+    const store = new Wh24GatewayStore(rest(fn), cfg);
     expect(await store.getRequest('IBG-2026-01234')).toMatchObject({ requestNo: 'IBG-2026-01234', cardId: '1234' });
-    expect(calls.map(path)).toEqual(['GET /api/workflows/t1/id%3Aworkflows.WF-01/cards/1234']);
+    expect(calls.map(path)).toEqual([VIEW('requests'), 'GET /api/workflows/t1/id%3Aworkflows.WF-01/cards/1234']);
     // A card whose JSON belongs to another number, or a malformed number, is not found.
     expect(await store.getRequest('IBG-2026-01235')).toBeNull();
     expect(await store.getRequest('../../x')).toBeNull();
@@ -297,7 +337,7 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     const store = new Wh24GatewayStore(rest(fn), filledConfig());
     await store.listRequests({ kind: 'asib' });
     await store.listAudit();
-    await store.saveRequest({ ...sample(), cardId: '1234' });
+    await store.saveRequest({ ...sample(), cardId: '1234', requestRecordId: '400' });
     await store.listRequests({ kind: 'asib' });
     await store.listAudit();
     await store.audit({ at: 'now', who: 'Nadeesha Fernando', role: 'Partner', action: 'Created quote', record: 'IBG-2026-01234', details: 'Motor' });
@@ -326,23 +366,44 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     expect(await store.listQuotes({ kind: 'asib' })).toHaveLength(3);
   });
 
-  it('completes a WF-03 task: card found in the Referrals view, open task in the task-history view', async () => {
+  it('finds and caches a WF-03 card from open task history before completing its task', async () => {
+    const cfg = filledConfig();
+    const request = { ...sample(), cardId: '1234', requestRecordId: '400' };
     const { fn, calls } = fakeFetch((c) => {
-      if (c.url.includes('views.referrals')) return { body: [{ 'id:fields.WF-03.requestNo': 'IBG-2026-01111', 'id:viewColumns.cardId': 50 }, { 'id:fields.WF-03.requestNo': 'IBG-2026-01234', 'id:viewColumns.cardId': 77 }] };
+      if (c.url.includes('views.requests')) return { body: [requestRow(request)] };
+      if (c.url.includes('views.openTasks')) return { body: [{ iD: '8', Card_id: '77', completedDate: null, status: 'NEW' }] };
+      if (c.url.includes('/cards/77')) return { body: { 'id:fields.WF-03.requestNo': 'IBG-2026-01234' } };
       if (c.url.includes('views.taskHistory')) return { body: [{ iD: '9', Task_Name: 'Underwriter Review', completedDate: null }] };
       return { body: {} };
     });
 
-    await new Wh24GatewayStore(rest(fn), filledConfig()).completeTask({ workflow: 'WF-03', ref: 'IBG-2026-01234', taskName: 'Underwriter Review', action: 'DONE', comment: 'Dilani Wickramasinghe', fields: { result: 'Approved' } });
+    await new Wh24GatewayStore(rest(fn), cfg).completeTask({ workflow: 'WF-03', ref: 'IBG-2026-01234', taskName: 'Underwriter Review', action: 'DONE', comment: 'Dilani Wickramasinghe', fields: { result: 'Approved' } });
+    const openTasks = calls.find((c) => c.url.includes('views.openTasks'))!;
+    expect(new URL(openTasks.url).searchParams.get('Workflow_Id')).toBe('id:workflows.WF-03');
+    expect(new URL(openTasks.url).searchParams.get('Task_Name')).toBe('Underwriter Review');
     const task = calls.find((c) => c.url.includes('views.taskHistory'))!;
     expect(new URL(task.url).searchParams.get('Card_id')).toBe('77');
     expect(new URL(task.url).searchParams.get('Task_Name')).toBe('Underwriter Review');
-    expect(calls.find((c) => c.method === 'PUT')!.url).toContain('/id%3Aworkflows.WF-03/cards/77');
+    expect(calls.map(path).filter((p) => p.startsWith('GET /api/workflows'))).toEqual(['GET /api/workflows/t1/id%3Aworkflows.WF-03/cards/77']);
+    expect(calls.find((c) => c.method === 'PUT' && c.url.includes('WF-03'))!.url).toContain('/id%3Aworkflows.WF-03/cards/77');
+    expect(calls.find((c) => c.method === 'PUT' && c.url.includes('ds_request'))!.body['id:fields.ds_request.referralCardId']).toBe('77');
     expect(calls.at(-1)).toMatchObject({ url: 'https://wh24.example/api/tasks/t1/tasks/9', body: { action: 'DONE', comment: 'Dilani Wickramasinghe' } });
   });
 
+  it('uses the referralCardId stored in ds_request without querying openTasks again', async () => {
+    const request = { ...sample(), cardId: '1234', requestRecordId: '400', referralCardId: '77' };
+    const { fn, calls } = fakeFetch((c) => {
+      if (c.url.includes('views.requests')) return { body: [requestRow(request)] };
+      if (c.url.includes('views.taskHistory')) return { body: [{ iD: '9', Task_Name: 'Underwriter Review', completedDate: null }] };
+      return { body: {} };
+    });
+    await new Wh24GatewayStore(rest(fn), filledConfig()).completeTask({ workflow: 'WF-03', ref: 'IBG-2026-01234', taskName: 'Underwriter Review', action: 'DONE', comment: 'Dilani Wickramasinghe', fields: {} });
+    expect(calls.some((c) => c.url.includes('views.openTasks'))).toBe(false);
+    expect(new URL(calls.find((c) => c.url.includes('views.taskHistory'))!.url).searchParams.get('Card_id')).toBe('77');
+  });
+
   it('writes the first consent code before completing Awaiting Consent Send', async () => {
-    const r = sample({ cardId: '1234', consent: { maskedMobile: '+94 77 ••• 7123', rounds: 1, attemptsLeft: 3 } });
+    const r = sample({ cardId: '1234', requestRecordId: '400', consent: { maskedMobile: '+94 77 ••• 7123', rounds: 1, attemptsLeft: 3 } });
     const { fn, calls } = fakeFetch((c) => c.url.includes('views.taskHistory')
       ? { body: [{ iD: '9', Task_Name: 'Awaiting Consent Send', completedDate: null }] }
       : { body: {} });
@@ -350,13 +411,13 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     await store.writeConsentCode(r, '246810');
     await store.completeInitialConsentSend(r, 'Nadeesha Fernando');
 
-    expect(calls.map((c) => c.method)).toEqual(['PUT', 'GET', 'POST']);
+    expect(calls.map((c) => c.method)).toEqual(['PUT', 'PUT', 'GET', 'POST']);
     expect(calls[0].body).toMatchObject({
       'id:fields.WF-01.e_consentCode': '246810',
       'id:fields.WF-01.e_consentRound': 1
     });
-    expect(new URL(calls[1].url).searchParams.get('Task_Name')).toBe('Awaiting Consent Send');
-    expect(calls[2]).toMatchObject({ url: 'https://wh24.example/api/tasks/t1/tasks/9', body: { action: 'DONE', comment: 'Nadeesha Fernando' } });
+    expect(new URL(calls[2].url).searchParams.get('Task_Name')).toBe('Awaiting Consent Send');
+    expect(calls[3]).toMatchObject({ url: 'https://wh24.example/api/tasks/t1/tasks/9', body: { action: 'DONE', comment: 'Nadeesha Fernando' } });
   });
 
   it('treats a non-JSON answer as a failure and does not cache it', async () => {

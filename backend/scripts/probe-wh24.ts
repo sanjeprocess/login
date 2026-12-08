@@ -15,6 +15,9 @@ interface FieldMap {
 }
 
 interface GatewayFieldMap {
+  datastores?: Record<string, string>;
+  views?: Record<string, string>;
+  viewColumns?: Record<string, string>;
   fields?: Record<string, Record<string, string>>;
 }
 
@@ -652,6 +655,84 @@ async function jsonLimitPhase(): Promise<void> {
   console.log(`requestJson stored length: ${storedValue.length}`);
 }
 
+function filled(value: string | undefined): value is string {
+  return Boolean(value) && value !== 'TODO_FROM_REN';
+}
+
+/**
+ * ds_request has no long-text type: write a 4,000-character requestJson to a test record, read it
+ * back and report the stored length. Reads by record id first and falls back to the requests view.
+ */
+async function dsRequestJsonLimitPhase(): Promise<void> {
+  const datastoreId = gatewayFieldMap.datastores?.ds_request;
+  const fields = gatewayFieldMap.fields?.ds_request ?? {};
+  if (!filled(datastoreId) || !filled(fields.requestJson) || !filled(fields.requestNo)) {
+    throw new Error('Fill datastores.ds_request and fields.ds_request (requestNo, requestJson) in config/gateway-wh24.json before running the ds_request JSON length probe.');
+  }
+  const recordsPath = `/api/datatables/${encodeURIComponent(tenantId)}/${encodeURIComponent(datastoreId)}/records`;
+  const probeRequestNo = `PROBE-${Date.now()}`;
+  const createFields: Record<string, unknown> = { [fields.requestNo]: probeRequestNo };
+  if (filled(fields.status)) createFields[fields.status] = 'Expired';
+  if (filled(fields.customerName)) createFields[fields.customerName] = 'Probe Customer';
+
+  const create = await requestNoRetry(recordsPath, { method: 'POST', body: JSON.stringify(createFields) });
+  if (!create.response.ok) {
+    console.error(`ds_request probe record create failed (${create.response.status}).`);
+    process.exitCode = 1;
+    return;
+  }
+  const created = parseJson(create.body, 'ds_request probe create response');
+  const recordId = created.id === undefined || created.id === null ? '' : String(created.id);
+  if (!recordId) throw new Error('ds_request probe create response did not contain a record id.');
+
+  const requestedValue = 'x'.repeat(4_000);
+  const write = await requestNoRetry(`${recordsPath}/${encodeURIComponent(recordId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ [fields.requestJson]: requestedValue })
+  });
+  if (!write.response.ok) {
+    console.error(`ds_request requestJson probe write failed (${write.response.status}); test record id: ${recordId}.`);
+    process.exitCode = 1;
+    return;
+  }
+
+  let storedValue: unknown;
+  let readVia = '';
+  const direct = await requestNoRetry(`${recordsPath}/${encodeURIComponent(recordId)}`);
+  if (direct.response.ok) {
+    try {
+      const record = parseJson(direct.body, 'ds_request probe GET response');
+      const nested = record.fields;
+      storedValue = record[fields.requestJson] ??
+        (nested && typeof nested === 'object' && !Array.isArray(nested) ? (nested as Record<string, unknown>)[fields.requestJson] : undefined);
+      readVia = 'GET record';
+    } catch {
+      storedValue = undefined;
+    }
+  }
+  const viewId = gatewayFieldMap.views?.requests;
+  if (storedValue === undefined && filled(viewId)) {
+    const view = await requestNoRetry(`/api/view/${encodeURIComponent(tenantId)}/${encodeURIComponent(viewId)}`);
+    if (view.response.ok) {
+      const rows: unknown = JSON.parse(view.body);
+      const row = Array.isArray(rows)
+        ? (rows as Record<string, unknown>[]).find((r) => r && String(r[fields.requestNo] ?? '') === probeRequestNo)
+        : undefined;
+      storedValue = row?.[fields.requestJson];
+      readVia = 'requests view';
+    }
+  }
+
+  console.log(`ds_request JSON-limit test record: ${recordId} (requestNo ${probeRequestNo}); delete it in WorkHub24 when done.`);
+  console.log('ds_request requestJson requested length: 4000');
+  if (typeof storedValue !== 'string') {
+    console.log(`ds_request requestJson could not be read back as text (GET record status ${direct.response.status}; type: ${storedValue === undefined ? 'missing' : typeof storedValue}).`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`ds_request requestJson stored length: ${storedValue.length} (read via ${readVia})${storedValue.length < 4_000 ? ' — TRUNCATED' : ''}`);
+}
+
 function readTaskId(body: string): string {
   try {
     const parsed: unknown = JSON.parse(body);
@@ -1015,6 +1096,9 @@ if (mode === 'wf02send') {
   await createPhase();
 } else if (mode === 'jsonlimit' && !rawId) {
   await jsonLimitPhase();
+  await dsRequestJsonLimitPhase();
+} else if (mode === 'dsjsonlimit' && !rawId) {
+  await dsRequestJsonLimitPhase();
 } else if (mode === 'inspect' && rawId && /^\d+$/.test(rawId)) {
   await inspectPhase(Number(rawId));
 } else if (mode === 'complete' && rawId && /^\d+$/.test(rawId)) {
@@ -1022,5 +1106,5 @@ if (mode === 'wf02send') {
 } else if (mode === 'tasktest' && rawId && /^\d+$/.test(rawId)) {
   await taskTestPhase(Number(rawId));
 } else {
-  throw new Error('Usage: npm run probe -- views | wf02fieldkeys [cardId] | wf02keys | create | jsonlimit | inspect <id> | complete <cardId> | tasktest <id>');
+  throw new Error('Usage: npm run probe -- views | wf02fieldkeys [cardId] | wf02keys | create | jsonlimit | dsjsonlimit | inspect <id> | complete <cardId> | tasktest <id>');
 }

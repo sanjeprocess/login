@@ -7,13 +7,16 @@ import type { QuoteBreakdown } from '../insurers/adapter.js';
 import { mapFields, placeholdersLeft, type GatewayWh24Config } from './gatewayConfig.js';
 import { ViewRepository } from './repository.js';
 import type { Wh24Rest } from './rest.js';
+import { openTaskRows } from '../../wh24/httpClient.js';
 
 const JSON_WARNING_LIMIT = 2_000;
 
 function parseJson<T>(raw: unknown, what: string): T {
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as T;
   if (typeof raw !== 'string' || !raw) throw new Error(`WorkHub24 row has no ${what}.`);
-  return JSON.parse(raw) as T;
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`WorkHub24 ${what} is not a JSON object.`);
+  return parsed as T;
 }
 
 function compactJson(label: string, value: unknown): string {
@@ -34,16 +37,18 @@ function compactQuote(quote: QuoteBreakdown) {
 }
 
 function compactRequest(request: GatewayRequest) {
-  const { requestNo: _requestNo, cardId: _cardId, quoteRecordId: _quoteRecordId, referralCardId: _referralCardId,
-    partnerCode: _partnerCode, partnerName: _partnerName, branch: _branch, partnerEmail: _partnerEmail, partnerMobile: _partnerMobile,
-    insurerEmail: _insurerEmail, bindingMethod: _bindingMethod, vehicle: _vehicle, customer: _customer, addOns: _addOns,
-    status: _status, policyNo: _policyNo, quote, timeline, referral, finance, product: _product, ...state } = request;
-  const compactReferral = referral ? { ...referral, reasons: undefined } : undefined;
+  const { requestNo: _requestNo, cardId: _cardId, requestRecordId: _requestRecordId, referralCardId: _referralCardId,
+    partnerCode: _partnerCode, branch: _branch, status: _status, createdAt: _createdAt, updatedAt: _updatedAt,
+    // Insurer contact and binding method repeat ds_insurer / WF-01 fields; add-on codes repeat quote.addOns.
+    insurerEmail: _insurerEmail, bindingMethod: _bindingMethod,
+    customer, vehicle, addOns: _addOns, quote, timeline, referral, finance, ...state } = request;
   return {
     ...state,
-    finance: finance?.facilityAmount === undefined ? undefined : { facilityAmount: finance.facilityAmount },
-    quote: compactQuote(quote),
-    referral: compactReferral,
+    customer: { name: customer.name, nic: customer.nic, mobile: customer.mobile, email: customer.email, address: customer.address },
+    vehicle: { ...vehicle },
+    finance: { reference: finance.reference, facilityAmount: finance.facilityAmount },
+    quote: { ...compactQuote(quote), insurerName: quote.insurerName },
+    referral,
     timeline: (timeline ?? []).map(({ detail: _detail, ...event }) => event)
   };
 }
@@ -78,6 +83,8 @@ const isPolicyType = (v: unknown): v is PolicyType => v === 'Individual' || v ==
 const isUsage = (v: unknown): v is Usage => v === 'Private' || v === 'Business';
 const isRequestStatus = (v: unknown): v is GatewayRequest['status'] =>
   v === 'Quoting' || v === 'Awaiting consent' || v === 'Referred' || v === 'Binding' || v === 'Policy issued' || v === 'Declined' || v === 'Expired';
+const isPersistedRequestStatus = (v: unknown): v is Exclude<GatewayRequest['status'], 'Quoting'> =>
+  v === 'Awaiting consent' || v === 'Referred' || v === 'Binding' || v === 'Policy issued' || v === 'Declined' || v === 'Expired';
 const isVersionStatus = (v: unknown): v is PricingVersion['status'] =>
   v === 'Testing' || v === 'Failed' || v === 'Live' || v === 'Rejected' || v === 'Retired';
 const isPaymentStatus = (v: unknown): v is Policy['paymentStatus'] =>
@@ -122,10 +129,12 @@ export function cardIdOf(requestNo: string): string | null {
 
 /**
  * WorkHub24 mode.
- * Writes: WF-01/WF-03/WF-04 cards, ds_quote, ds_policy, ds_pricing_version, ds_insurer and
+ * Writes: WF-01/WF-03/WF-04 cards, ds_request, ds_quote, ds_policy, ds_pricing_version, ds_insurer and
  * ds_audit_log rows, task completions; each write drops the cached view of what it changed.
- * Reads: one view per source through ViewRepository (all rows, cached 30 s, filtered here by
- * scope before anything is returned), and a single request by GET card. The backend never
+ * Reads: one datastore view per source through ViewRepository (all rows, cached 30 s, filtered here
+ * by scope before anything is returned). WH24 views cannot read workflow cards, so requests come from
+ * the ds_request mirror; a WF-01 card is fetched by cardId only when its own fields are needed, and a
+ * referral's WF-03 card is found once through the openTasks (Tasks History) view. The backend never
  * creates or changes workflows or datastores; it refuses to start while any ID is TODO_FROM_REN.
  */
 export class Wh24GatewayStore implements GatewayStore {
@@ -140,9 +149,10 @@ export class Wh24GatewayStore implements GatewayStore {
     this.views = new ViewRepository(rest, cfg, options);
   }
 
-  // ---------- requests (WF-01 + ds_quote) ----------
+  // ---------- requests (ds_request + WF-01 + ds_quote) ----------
 
   private wf01Fields(r: GatewayRequest): Record<string, unknown> {
+    if (!isPersistedRequestStatus(r.status)) throw new Error(`Cannot write unsupported WF-01 status "${r.status}".`);
     return mapFields(this.cfg.fields['WF-01'], {
       requestNo: r.requestNo || undefined,
       status: r.status,
@@ -185,6 +195,26 @@ export class Wh24GatewayStore implements GatewayStore {
     });
   }
 
+  private requestFields(r: GatewayRequest): Record<string, unknown> {
+    if (!isPersistedRequestStatus(r.status)) throw new Error(`Cannot write unsupported ds_request status "${r.status}".`);
+    return mapFields(this.cfg.fields.ds_request, {
+      requestNo: r.requestNo,
+      cardId: r.cardId ?? '',
+      status: r.status,
+      partnerCode: r.partnerCode,
+      branch: r.branch,
+      insurerCode: r.quote.insurerCode,
+      customerName: r.customer.name,
+      vehicleSummary: `${r.vehicle.make} ${r.vehicle.model} ${r.vehicle.year}`.trim(),
+      plan: r.quote.planName,
+      premium: r.referral?.revisedPremium ?? r.quote.final,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+      referralCardId: r.referralCardId ?? '',
+      requestJson: compactJson('ds_request requestJson', compactRequest(r))
+    });
+  }
+
   private quoteFields(r: GatewayRequest): Record<string, unknown> {
     return mapFields(this.cfg.fields.ds_quote, {
       requestNo: r.requestNo,
@@ -203,11 +233,13 @@ export class Wh24GatewayStore implements GatewayStore {
       const cardId = await this.rest.createCard(this.cfg.workflows['WF-01'], { title: `${draft.customer.name} · ${draft.vehicle.make} ${draft.vehicle.model}`, ...this.wf01Fields(draft) });
       const requestNo = `IBG-${request.createdAt.slice(0, 4)}-${cardId.padStart(5, '0')}`;
       const created: GatewayRequest = { ...draft, requestNo, cardId };
+      created.requestRecordId = await this.rest.createRecord(this.cfg.datastores.ds_request, this.requestFields(created));
       created.quoteRecordId = await this.rest.createRecord(this.cfg.datastores.ds_quote, this.quoteFields(created));
+      await this.rest.updateRecord(this.cfg.datastores.ds_request, created.requestRecordId, this.requestFields(created));
       await this.rest.updateCard(this.cfg.workflows['WF-01'], cardId, { title: requestNo, ...this.wf01Fields(created) });
       return created;
     } finally {
-      this.views.invalidate('WF-01', 'ds_quote');
+      this.views.invalidate('ds_request', 'ds_quote');
     }
   }
 
@@ -397,21 +429,92 @@ export class Wh24GatewayStore implements GatewayStore {
 
   private async allRequests(): Promise<GatewayRequest[]> {
     const rows = await this.views.rows('requests');
-    return rows.map((row) => this.rowToRequest(row)).filter((r): r is GatewayRequest => r !== null);
+    return rows.map((row) => this.requestFromMirror(row)).filter((r): r is GatewayRequest => r !== null);
   }
 
-  /** One request: GET the WF-01 card by the id inside the request number (no view). */
-  async getRequest(requestNo: string) {
-    const cardId = cardIdOf(requestNo);
-    if (!cardId) return null;
-    let card: Record<string, unknown>;
-    try {
-      card = await this.rest.getCard(this.cfg.workflows['WF-01'], cardId);
-    } catch {
+  private requestFromMirror(row: Record<string, unknown>): GatewayRequest | null {
+    const f = this.cfg.fields.ds_request;
+    const value = (designId: string) => row[f[designId]];
+    const requestNo = str(value('requestNo'));
+    if (!requestNo) {
+      console.warn('WorkHub24 ds_request row has no requestNo; it cannot be reconstructed.');
       return null;
     }
-    const request = this.rowToRequest({ ...card, [this.cfg.viewColumns.cardId]: cardId });
-    return request && request.requestNo === requestNo ? request : null;
+
+    let stored: Partial<GatewayRequest> = {};
+    try {
+      stored = parseJson<Partial<GatewayRequest>>(value('requestJson'), 'request JSON');
+    } catch {
+      console.warn('WorkHub24 ds_request requestJson is unavailable; rebuilding the request from mapped fields.');
+    }
+
+    const wf = this.cfg.fields['WF-01'];
+    const mappedStatus = value('status');
+    const status = isPersistedRequestStatus(mappedStatus)
+      ? mappedStatus
+      : (isPersistedRequestStatus(stored.status) ? stored.status : 'Awaiting consent');
+    const insurerCode = str(value('insurerCode')) ?? stored.quote?.insurerCode ?? '';
+    const plan = str(value('plan')) ?? stored.quote?.planName ?? 'Comprehensive';
+    const premium = number(value('premium'), number(stored.quote?.final));
+    // vehicleSummary is "<make> <model words…> <year>"; only used when requestJson has no vehicle.
+    const summary = (str(value('vehicleSummary')) ?? '').split(/\s+/).filter(Boolean);
+    const summaryYear = /^\d{4}$/.test(summary.at(-1) ?? '') ? summary.pop() : undefined;
+    const vehicleFromSummary = stored.vehicle ? {} : {
+      [wf.c_make]: summary[0],
+      [wf.c_model]: summary.slice(1).join(' ') || undefined,
+      [wf.c_year]: summaryYear
+    };
+    const synthetic: Record<string, unknown> = {
+      ...vehicleFromSummary,
+      [wf.requestNo]: requestNo,
+      [wf.status]: status,
+      [wf.requestJson]: JSON.stringify(stored),
+      [wf.a_partnerCode]: value('partnerCode'),
+      [wf.a_branch]: value('branch'),
+      [wf.b_customerName]: value('customerName'),
+      [wf.d_insurerCode]: insurerCode,
+      [wf.d_plan]: plan,
+      [wf.d_premium]: premium,
+      [this.cfg.viewColumns.cardId]: value('cardId')
+    };
+    const request = this.rowToRequest(synthetic);
+    if (!request) return null;
+    request.requestNo = requestNo;
+    request.cardId = str(value('cardId')) ?? stored.cardId;
+    request.requestRecordId = str(row[this.cfg.viewColumns.recordId]) ?? stored.requestRecordId;
+    request.referralCardId = str(value('referralCardId')) ?? stored.referralCardId;
+    request.partnerCode = str(value('partnerCode')) ?? request.partnerCode;
+    request.branch = str(value('branch')) ?? request.branch;
+    request.customer.name = str(value('customerName')) ?? request.customer.name;
+    request.quote.insurerCode = insurerCode;
+    request.quote.final = premium;
+    request.quote.planName = plan;
+    request.status = status;
+    request.createdAt = str(value('createdAt')) ?? request.createdAt;
+    request.updatedAt = str(value('updatedAt')) ?? request.updatedAt;
+    return request;
+  }
+
+  /** One request: find it in ds_request, then GET its WF-01 card by the mapped cardId. */
+  async getRequest(requestNo: string) {
+    const row = (await this.views.rows('requests')).find((candidate) =>
+      String(candidate[this.cfg.fields.ds_request.requestNo] ?? '') === requestNo);
+    if (!row) return null;
+    const mirror = this.requestFromMirror(row);
+    if (!mirror) return null;
+    const cardId = mirror.cardId;
+    if (!cardId) return mirror;
+    const card = await this.rest.getCard(this.cfg.workflows['WF-01'], cardId);
+    const request = this.rowToRequest({
+      ...card,
+      [this.cfg.viewColumns.cardId]: cardId,
+      [this.cfg.fields['WF-01'].requestJson]: card[this.cfg.fields['WF-01'].requestJson] ?? row[this.cfg.fields.ds_request.requestJson],
+      [this.cfg.fields['WF-01'].requestNo]: requestNo
+    });
+    if (!request) return mirror;
+    request.requestRecordId = mirror.requestRecordId;
+    request.referralCardId = mirror.referralCardId;
+    return request;
   }
 
   async listRequests(scope: Scope, filter: RowFilter = {}) {
@@ -437,20 +540,24 @@ export class Wh24GatewayStore implements GatewayStore {
 
   async saveRequest(request: GatewayRequest) {
     if (!request.cardId) throw new Error(`Request ${request.requestNo} has no WF-01 card id.`);
+    if (!request.requestRecordId) throw new Error(`Request ${request.requestNo} has no ds_request record id.`);
     try {
       await this.rest.updateCard(this.cfg.workflows['WF-01'], request.cardId, this.wf01Fields(request));
+      await this.rest.updateRecord(this.cfg.datastores.ds_request, request.requestRecordId, this.requestFields(request));
       if (request.quoteRecordId) await this.rest.updateRecord(this.cfg.datastores.ds_quote, request.quoteRecordId, this.quoteFields(request));
     } finally {
-      this.views.invalidate('WF-01', 'ds_quote');
+      this.views.invalidate('ds_request', 'ds_quote');
     }
   }
 
   async writeConsentCode(request: GatewayRequest, code: string) {
     if (!request.cardId) throw new Error(`Request ${request.requestNo} has no WF-01 card id.`);
+    if (!request.requestRecordId) throw new Error(`Request ${request.requestNo} has no ds_request record id.`);
     try {
       await this.rest.updateCard(this.cfg.workflows['WF-01'], request.cardId, mapFields(this.cfg.fields['WF-01'], { e_consentCode: code, e_consentRound: request.consent.rounds }));
+      await this.rest.updateRecord(this.cfg.datastores.ds_request, request.requestRecordId, this.requestFields(request));
     } finally {
-      this.views.invalidate('WF-01');
+      this.views.invalidate('ds_request');
     }
   }
 
@@ -474,15 +581,38 @@ export class Wh24GatewayStore implements GatewayStore {
       return version.cardId;
     }
     if (task.workflow === 'WF-03') {
-      const key = this.cfg.fields['WF-03'].requestNo;
-      // Referrals view: every WF-03 card; the one for this request is found here.
-      const row = (await this.views.rows('referrals')).find((r) => String(r[key] ?? '') === task.ref);
-      const id = str(row?.[this.cfg.viewColumns.cardId]);
-      if (!id) {
-        this.views.invalidate('WF-03');
-        throw new ApiError('PENDING', 'WorkHub24 has not opened the underwriting referral yet. Try again in a moment.');
+      const requestFields = this.cfg.fields.ds_request;
+      const requestRow = (await this.views.rows('requests')).find((row) =>
+        String(row[requestFields.requestNo] ?? '') === task.ref);
+      if (!requestRow) throw new ApiError('LINK_INVALID', 'Request not found.');
+      const cachedId = str(requestRow[requestFields.referralCardId]);
+      if (cachedId) return cachedId;
+
+      const workflowId = this.cfg.workflows['WF-03'];
+      const tasks = await this.views.query('openTasks', {
+        Workflow_Id: workflowId,
+        Task_Name: this.cfg.tasks['WF-03'].review
+      });
+      const columns = this.cfg.viewColumns;
+      const openTasks = openTaskRows(tasks.map((row) => ({
+        ...row,
+        completedDate: row[columns.taskCompletedDate],
+        status: row[columns.taskStatus]
+      })));
+      const requestNoKey = this.cfg.fields['WF-03'].requestNo;
+      for (const taskRow of openTasks) {
+        const candidateId = str(taskRow[columns.taskCardId]);
+        if (!candidateId) continue;
+        const candidate = await this.rest.getCard(workflowId, candidateId);
+        if (String(candidate[requestNoKey] ?? '') !== task.ref) continue;
+        const request = this.requestFromMirror(requestRow);
+        if (!request?.requestRecordId) throw new Error(`Request ${task.ref} has no ds_request record id.`);
+        request.referralCardId = candidateId;
+        await this.rest.updateRecord(this.cfg.datastores.ds_request, request.requestRecordId, this.requestFields(request));
+        this.views.invalidate('ds_request');
+        return candidateId;
       }
-      return id;
+      throw new ApiError('PENDING', 'WorkHub24 has not opened the underwriting referral yet. Try again in a moment.');
     }
     const id = cardIdOf(task.ref);
     if (!id) throw new ApiError('LINK_INVALID', 'Request not found.');

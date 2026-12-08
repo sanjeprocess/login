@@ -108,7 +108,9 @@ export interface GatewayRequest {
   cardId?: string;
   /** ds_quote record id (WorkHub24 mode). */
   quoteRecordId?: string;
-  /** WF-03 card id once the request is referred (WorkHub24 mode, found through a view). */
+  /** ds_request record id (WorkHub24 mode). */
+  requestRecordId?: string;
+  /** WF-03 card id once the request is referred (WorkHub24 mode, found through openTasks). */
   referralCardId?: string;
   createdAt: string;
   updatedAt: string;

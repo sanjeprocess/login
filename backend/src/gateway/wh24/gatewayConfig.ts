@@ -4,17 +4,17 @@ import { fileURLToPath } from 'node:url';
 export const TODO = 'TODO_FROM_REN';
 export const DEFAULT_GATEWAY_WH24_FILE = fileURLToPath(new URL('../../../config/gateway-wh24.json', import.meta.url));
 
-/** One view per source. Each returns every row (no placeholders); the backend filters in memory. */
+/** Datastore views return every row; openTasks is queried with its two task-history placeholders. */
 export type ViewKey =
-  | 'requests' | 'referrals' | 'quotes' | 'policies' | 'pricingVersions' | 'auditLog'
+  | 'requests' | 'openTasks' | 'quotes' | 'policies' | 'pricingVersions' | 'auditLog'
   | 'insurers' | 'financeUsers' | 'insurerUsers' | 'asibUsers' | 'taskHistory';
 
 export interface GatewayWh24Config {
   workflows: Record<'WF-01' | 'WF-03' | 'WF-04', string>;
-  datastores: Record<'ds_quote' | 'ds_policy' | 'ds_pricing_version' | 'ds_audit_log' | 'ds_insurer', string>;
+  datastores: Record<'ds_request' | 'ds_quote' | 'ds_policy' | 'ds_pricing_version' | 'ds_audit_log' | 'ds_insurer', string>;
   views: Record<ViewKey, string>;
-  /** Row id columns the views return: WF-01/WF-03 card id, datastore record id. */
-  viewColumns: Record<'cardId' | 'recordId', string>;
+  /** Column names returned by datastore, task-history, and system task-history views. */
+  viewColumns: Record<'cardId' | 'recordId' | 'taskId' | 'taskCardId' | 'taskCompletedDate' | 'taskStatus', string>;
   tasks: {
     'WF-01': { consent: string; consentSend: string; binding: string; upload: string };
     'WF-03': { review: string };
@@ -24,6 +24,7 @@ export interface GatewayWh24Config {
     'WF-01': Record<string, string>;
     'WF-03': Record<string, string>;
     'WF-04': Record<string, string>;
+    ds_request: Record<string, string>;
     ds_quote: Record<string, string>;
     ds_policy: Record<string, string>;
     ds_pricing_version: Record<string, string>;

@@ -3,10 +3,9 @@ import type { Wh24Rest } from './rest.js';
 
 export const VIEW_TTL_MS = 30_000;
 
-/** Which view shows each datastore / workflow, so a write can drop exactly the cached view it changed. */
+/** Which view shows each datastore, so a write can drop exactly the cached view it changed. */
 export const SOURCE_VIEW: Record<string, ViewKey> = {
-  'WF-01': 'requests',
-  'WF-03': 'referrals',
+  ds_request: 'requests',
   ds_quote: 'quotes',
   ds_policy: 'policies',
   ds_pricing_version: 'pricingVersions',
@@ -45,6 +44,11 @@ export class ViewRepository {
       if (this.cache.get(view)?.rows === rows) this.cache.delete(view);
     });
     return rows;
+  }
+
+  query(view: ViewKey, placeholders: Record<string, string>): Promise<Row[]> {
+    this.loads.push(view);
+    return this.rest.view(this.cfg.views[view], placeholders);
   }
 
   /** Drop the cached view of a datastore or workflow (or a view key) after the backend wrote to it. */

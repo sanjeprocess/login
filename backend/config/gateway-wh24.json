@@ -1,11 +1,12 @@
 {
-  "_comment": "WorkHub24 IDs and field keys for the gateway (GATEWAY_MODE=wh24). Every TODO_FROM_REN is filled in by Ren; the backend refuses to start in wh24 mode while any remain. Reads: one view per source, each returning every row (no placeholders); the backend caches each view for 30 s and filters in memory by role, partner + branch, insurer, request, status and date. A single request is read with GET card by ID. The user, insurer and task-history views may instead come from .env.local (WH24_VIEW_FINANCE_USERS, WH24_VIEW_INSURER_USERS, WH24_VIEW_ASIB_USERS, WH24_VIEW_INSURERS, WH24_VIEW_TASKS). Task names must match WorkHub24 exactly. requestJson, breakdownJson, policyJson and versionJson are compact JSON stored in plain-text fields; field length limits are not yet known.",
+  "_comment": "WorkHub24 IDs and field keys for the gateway (GATEWAY_MODE=wh24). Every TODO_FROM_REN is filled in by Ren; the backend refuses to start in wh24 mode while any remain. Datastore views return every row; openTasks is a Tasks History view queried with Workflow_Id and Task_Name only. Request listings come from ds_request, and a WF-01 card is fetched by cardId only when card fields are needed. User, insurer and task-history views may come from .env.local. Task names must match WorkHub24 exactly. requestJson, breakdownJson, policyJson and versionJson are compact JSON stored in plain-text fields; field length limits are not yet known.",
   "workflows": {
     "WF-01": "TODO_FROM_REN",
     "WF-03": "TODO_FROM_REN",
     "WF-04": "TODO_FROM_REN"
   },
   "datastores": {
+    "ds_request": "TODO_FROM_REN",
     "ds_quote": "TODO_FROM_REN",
     "ds_policy": "TODO_FROM_REN",
     "ds_pricing_version": "TODO_FROM_REN",
@@ -14,7 +15,7 @@
   },
   "views": {
     "requests": "TODO_FROM_REN",
-    "referrals": "TODO_FROM_REN",
+    "openTasks": "TODO_FROM_REN",
     "quotes": "TODO_FROM_REN",
     "policies": "TODO_FROM_REN",
     "pricingVersions": "TODO_FROM_REN",
@@ -27,7 +28,11 @@
   },
   "viewColumns": {
     "cardId": "TODO_FROM_REN",
-    "recordId": "TODO_FROM_REN"
+    "recordId": "TODO_FROM_REN",
+    "taskId": "iD",
+    "taskCardId": "Card_id",
+    "taskCompletedDate": "completedDate",
+    "taskStatus": "status"
   },
   "tasks": {
     "WF-01": {
@@ -120,6 +125,22 @@
       "validUntil": "TODO_FROM_REN",
       "pricingVersion": "TODO_FROM_REN",
       "breakdownJson": "TODO_FROM_REN"
+    },
+    "ds_request": {
+      "requestNo": "TODO_FROM_REN",
+      "cardId": "TODO_FROM_REN",
+      "status": "TODO_FROM_REN",
+      "partnerCode": "TODO_FROM_REN",
+      "branch": "TODO_FROM_REN",
+      "insurerCode": "TODO_FROM_REN",
+      "customerName": "TODO_FROM_REN",
+      "vehicleSummary": "TODO_FROM_REN",
+      "plan": "TODO_FROM_REN",
+      "premium": "TODO_FROM_REN",
+      "createdAt": "TODO_FROM_REN",
+      "updatedAt": "TODO_FROM_REN",
+      "referralCardId": "TODO_FROM_REN",
+      "requestJson": "TODO_FROM_REN"
     },
     "ds_policy": {
       "policyNo": "TODO_FROM_REN",
