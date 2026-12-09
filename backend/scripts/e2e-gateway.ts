@@ -15,6 +15,11 @@
  *      then WF-01 referralResult + "Awaiting Referral Decision" DONE) -> consent -> binding -> documents
  *      -> policy issued
  *
+ *   E2E_STOP_AFTER=consent|binding|documents|policy stops the run after that stage (policy = the full run).
+ *   On a failure (live mode) the step, our endpoint and the WorkHub24 call that failed (method, path with the
+ *   tenant masked, HTTP status, first 500 characters of the body with mobiles, codes and tokens masked) are
+ *   printed, then the run stops.
+ *
  *   Users: E2E_PARTNER (FU-01), E2E_INSURER (IU-01), E2E_ASIB_DOCS (AU-01), E2E_MANAGER (FU-03).
  *
  *   npm run e2e                  mock mode (default): in-memory store, fake user directory. Writes nothing.
@@ -53,7 +58,8 @@ const { createApp, createGatewayStore } = await import('../src/app.js');
 const { DEFAULT_PRICING_WORKBOOK, InsurerRegistry } = await import('../src/gateway/insurers/registry.js');
 const { CoverNoteStore } = await import('../src/gateway/coverNote.js');
 const { GatewayService } = await import('../src/gateway/service.js');
-const { Wh24Rest } = await import('../src/gateway/wh24/rest.js');
+const { Wh24Rest, wh24Trace } = await import('../src/gateway/wh24/rest.js');
+const { maskSecrets } = await import('../src/gateway/wh24/probeViews.js');
 const { FakeWorkHub24Client } = await import('../src/wh24/fakeClient.js');
 const { HttpWorkHub24Client } = await import('../src/wh24/httpClient.js');
 const { MemoryOffersRepository, MemoryOtpAttemptsRepository } = await import('../src/services/offersStore.js');
@@ -81,26 +87,58 @@ const app = makeApp();
 const secondApp = makeApp();
 const rest = live ? new Wh24Rest({ baseUrl: config.WH24_BASE_URL, tenant: config.WH24_TENANT_ID, clientId: config.WH24_CLIENT_ID, clientSecret: config.WH24_CLIENT_SECRET, grantType: config.WH24_GRANT_TYPE }) : null;
 
-interface Row { step: string; result: 'PASS' | 'FAIL'; detail: string }
+interface Row { step: string; result: 'PASS' | 'FAIL' | 'STOP'; detail: string }
 const rows: Row[] = [];
 
 class StepFailure extends Error {}
+class StopAfter extends Error {}
+
+const STAGES = ['consent', 'binding', 'documents', 'policy'] as const;
+const STOP_AFTER = (process.env.E2E_STOP_AFTER ?? 'policy').trim().toLowerCase();
+if (!(STAGES as readonly string[]).includes(STOP_AFTER)) {
+  console.error(`E2E_STOP_AFTER must be one of ${STAGES.join(', ')}. Nothing was sent.`);
+  process.exit(2);
+}
+/** Ends the run after this stage when E2E_STOP_AFTER names it ("policy" runs everything). */
+function stage(name: (typeof STAGES)[number]) {
+  if (STOP_AFTER === name && name !== 'policy') throw new StopAfter(name);
+}
+
+const mask = (text: string) => maskSecrets(text, config.WH24_TENANT_ID || undefined);
+/** The request the run is on, printed with every passed step. */
+const progress: { requestNo?: string; status?: string } = {};
+/** Our last endpoint call (method and path), printed when a step fails. */
+let lastEndpoint = '';
 
 async function step(name: string, fn: () => Promise<string>) {
+  wh24Trace.error = undefined;
+  lastEndpoint = '';
   try {
     const detail = await fn();
     rows.push({ step: name, result: 'PASS', detail });
-    console.log(`PASS  ${name}  ${detail}`);
+    const where = progress.requestNo ? `  [${progress.requestNo} · ${progress.status ?? '?'}]` : '';
+    console.log(`PASS  ${name}${where}  ${mask(detail)}`);
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = mask(error instanceof Error ? error.message : String(error));
     rows.push({ step: name, result: 'FAIL', detail });
     console.log(`FAIL  ${name}  ${detail}`);
+    console.log(`      our endpoint:  ${lastEndpoint || '(none called)'}`);
+    if (progress.requestNo) console.log(`      request:       ${progress.requestNo} · ${progress.status ?? '?'}`);
+    const failed = wh24Trace.error;
+    if (failed) {
+      console.log(`      WorkHub24 call: ${failed.method} ${mask(failed.path)} -> HTTP ${failed.status}`);
+      console.log(`      WorkHub24 body: ${mask(failed.body) || '(empty)'}`);
+    } else if (live) {
+      console.log(`      WorkHub24 call: no failed WorkHub24 REST call recorded${wh24Trace.path ? ` (last call ${wh24Trace.method} ${mask(wh24Trace.path)})` : ''}`);
+    }
     throw new StepFailure(detail);
   }
 }
 
 function expectStatus(res: request.Response, status: number, what: string) {
-  if (res.status !== status) throw new Error(`${what}: HTTP ${res.status} ${JSON.stringify(res.body?.error ?? res.body).slice(0, 200)}`);
+  const req = (res as unknown as { req?: { method?: string; path?: string } }).req;
+  if (req?.method) lastEndpoint = `${req.method} ${req.path ?? ''}`;
+  if (res.status !== status) throw new Error(`${what}: HTTP ${res.status} ${JSON.stringify(res.body?.error ?? res.body).slice(0, 300)}`);
 }
 
 /** The sign-in code, read back from the WF-02 card the backend created (what the SMS carries). */
@@ -189,6 +227,7 @@ async function main() {
     });
     expectStatus(res, 200, 'submit');
     requestNo = res.body.requestNo;
+    Object.assign(progress, { requestNo, status: res.body.status });
     if (res.body.status !== 'Awaiting consent') throw new Error(`status ${res.body.status}`);
     return `${requestNo} · Awaiting consent`;
   });
@@ -204,9 +243,12 @@ async function main() {
     if (!/^\d{6}$/.test(code)) throw new Error('no 6-digit consent code (value not shown)');
     const res = await request(app).post(`/api/requests/${requestNo}/consent/verify`).set(auth(partner)).send({ code });
     expectStatus(res, 200, 'consent/verify');
+    progress.status = res.body.status;
     if (res.body.result !== 'verified' || res.body.status !== 'Binding') throw new Error(`${res.body.result} / ${res.body.status}`);
     return 'Awaiting OTP Verification DONE (Verified) · status Binding';
   });
+
+  stage('consent');
 
   await step('Insurer approves binding: cover note issued', async () => {
     insurer = await signIn(INSURER, '/i/bindings');
@@ -215,6 +257,7 @@ async function main() {
     if (!queue.body.some((r: { requestNo: string }) => r.requestNo === requestNo)) throw new Error('request not in the insurer binding queue');
     const res = await request(app).post(`/api/insurer/requests/${requestNo}/binding`).set(auth(insurer)).send({ decision: 'approve', coverStart: new Date().toISOString().slice(0, 10), note: 'e2e' });
     expectStatus(res, 200, 'binding');
+    progress.status = res.body.status;
     if (res.body.status !== 'Documents pending') throw new Error(`status ${res.body.status}`);
     const note = res.body.coverNote as { no: string; url: string } | undefined;
     if (!note || note.no !== `CN-${requestNo}`) throw new Error('no cover note in the binding response');
@@ -224,6 +267,8 @@ async function main() {
     if (!Buffer.isBuffer(pdf.body) || pdf.body.subarray(0, 5).toString() !== '%PDF-') throw new Error('cover note is not a PDF');
     return `Binding Approval DONE (f_bindingResult Approved) · ${note.no} (${pdf.body.length} bytes, signed link) · Documents pending`;
   });
+
+  stage('binding');
 
   await step('Policy upload refused before documents', async () => {
     const start = new Date().toISOString().slice(0, 10);
@@ -244,10 +289,13 @@ async function main() {
       expectStatus(res, 200, `documents ${key}`);
       const expected = key === 'proposal' ? 'Awaiting policy' : 'Documents pending';
       if (res.body.status !== expected) throw new Error(`after ${key}: status ${res.body.status}, expected ${expected}`);
+      progress.status = res.body.status;
       seen.push(`${key} -> ${res.body.status}`);
     }
     return `${seen.join(' · ')} (Awaiting Documents DONE)`;
   });
+
+  stage('documents');
 
   await step('Insurer uploads policy', async () => {
     const uploads = await request(app).get('/api/insurer/queue?type=uploads').set(auth(insurer));
@@ -258,6 +306,7 @@ async function main() {
       .field('policyNo', `E2E/${requestNo}`).field('startDate', start).field('endDate', end)
       .attach('policyPdf', Buffer.from('%PDF-1.4 e2e'), { filename: 'e2e-policy.pdf', contentType: 'application/pdf' });
     expectStatus(res, 200, 'policy upload');
+    progress.status = res.body.status;
     return `Awaiting Policy Upload DONE · policy ${res.body.policyNo}`;
   });
 
@@ -301,6 +350,7 @@ async function main() {
     });
     expectStatus(res, 200, 'submit');
     referredNo = res.body.requestNo;
+    Object.assign(progress, { requestNo: referredNo, status: res.body.status });
     if (res.body.status !== 'Referred') throw new Error(`status ${res.body.status}`);
     return `${referredNo} · Referred`;
   });
@@ -311,6 +361,7 @@ async function main() {
     if (!queue.body.some((r: { requestNo: string }) => r.requestNo === referredNo)) throw new Error('request not in the insurer referral queue');
     const res = await request(app).post(`/api/insurer/requests/${referredNo}/referral-decision`).set(auth(insurer)).send({ decision: 'Approved', reason: 'e2e: terms stand' });
     expectStatus(res, 200, 'referral decision');
+    progress.status = res.body.status;
     if (res.body.status !== 'Awaiting consent') throw new Error(`status ${res.body.status}`);
     return 'Underwriter Review DONE · referralResult Approved · Awaiting Referral Decision DONE · Awaiting consent';
   });
@@ -332,6 +383,7 @@ async function main() {
       .attach('policyPdf', Buffer.from('%PDF-1.4 e2e'), { filename: 'e2e-policy.pdf', contentType: 'application/pdf' });
     expectStatus(issued, 200, 'policy upload');
     const detail = await request(app).get(`/api/requests/${referredNo}`).set(auth(partner));
+    progress.status = detail.body.status;
     if (detail.body.status !== 'Policy issued') throw new Error(`status ${detail.body.status}`);
     return `${referredNo}: Binding -> Documents pending -> Awaiting policy -> Policy issued (${issued.body.policyNo})`;
   });
@@ -350,12 +402,15 @@ async function main() {
 
 main()
   .catch((error) => {
-    if (!(error instanceof StepFailure)) rows.push({ step: 'Unexpected error', result: 'FAIL', detail: error instanceof Error ? error.message : String(error) });
+    if (error instanceof StopAfter) rows.push({ step: `Stopped after ${error.message} (E2E_STOP_AFTER)`, result: 'STOP', detail: progress.requestNo ? `${progress.requestNo} · ${progress.status}` : '' });
+    else if (!(error instanceof StepFailure)) rows.push({ step: 'Unexpected error', result: 'FAIL', detail: mask(error instanceof Error ? error.message : String(error)) });
   })
   .finally(() => {
     console.log('\nStep | Result | Detail\n--- | --- | ---');
-    for (const r of rows) console.log(`${r.step} | ${r.result} | ${r.detail}`);
+    for (const r of rows) console.log(`${r.step} | ${r.result} | ${mask(r.detail)}`);
     const failed = rows.some((r) => r.result === 'FAIL');
-    console.log(`\n${failed ? 'FAILED' : 'ALL PASSED'} (${rows.filter((r) => r.result === 'PASS').length}/${rows.length})`);
+    const stopped = rows.find((r) => r.result === 'STOP');
+    const steps = rows.filter((r) => r.result !== 'STOP');
+    console.log(`\n${failed ? 'FAILED' : 'ALL PASSED'} (${steps.filter((r) => r.result === 'PASS').length}/${steps.length})${stopped ? ` · ${stopped.step}` : ''}`);
     process.exit(failed ? 1 : 0);
   });
