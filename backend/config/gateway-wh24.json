@@ -30,7 +30,7 @@
     "cardId": "cardId",
     "recordId": "iD",
     "taskId": "iD",
-    "taskCardId": "Card_id",
+    "taskCardId": "cardId",
     "taskCompletedDate": "completedDate",
     "taskStatus": "status"
   },

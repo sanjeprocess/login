@@ -47,7 +47,7 @@ export function checkViewRows(cfg: GatewayWh24Config, view: ViewKey, rows: Recor
   }
   if (view === 'openTasks') {
     if (!has(cfg.viewColumns.cardId)) problems.push(`card id column "${cfg.viewColumns.cardId}" (viewColumns.cardId) missing`);
-    if (!has(cfg.viewColumns.taskCardId)) problems.push(`task card column "${cfg.viewColumns.taskCardId}" (viewColumns.taskCardId) missing`);
+    if (cfg.viewColumns.taskCardId !== cfg.viewColumns.cardId && !has(cfg.viewColumns.taskCardId)) problems.push(`task card column "${cfg.viewColumns.taskCardId}" (viewColumns.taskCardId) missing`);
   }
   if (view === 'taskHistory') {
     for (const k of ['taskId', 'taskCompletedDate'] as const) if (!has(cfg.viewColumns[k])) problems.push(`"${cfg.viewColumns[k]}" (viewColumns.${k}) missing`);

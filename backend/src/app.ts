@@ -42,7 +42,8 @@ export function createGatewayStore(mockFile?: string): GatewayStore {
     clientSecret: config.WH24_CLIENT_SECRET,
     grantType: config.WH24_GRANT_TYPE
   });
-  return new Wh24GatewayStore(rest, loadGatewayWh24Config());
+  // Full record JSON is kept in backend/data/wh24-json: WorkHub24 text fields are too short for it.
+  return new Wh24GatewayStore(rest, loadGatewayWh24Config(), { sidecarDir: fileURLToPath(new URL('../data/wh24-json/', import.meta.url)) });
 }
 
 export function createApp({

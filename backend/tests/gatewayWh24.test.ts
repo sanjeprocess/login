@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { checkGatewayConfig, loadGatewayWh24Config, placeholdersLeft, TODO, type GatewayWh24Config } from '../src/gateway/wh24/gatewayConfig.js';
 import { Wh24Rest } from '../src/gateway/wh24/rest.js';
-import { cardIdOf, Wh24GatewayStore } from '../src/gateway/wh24/wh24Store.js';
+import { cardIdOf, utcDateTime, Wh24GatewayStore } from '../src/gateway/wh24/wh24Store.js';
 import type { GatewayRequest } from '../src/gateway/types.js';
 
 /** Columns of the system Tasks History view: their real names, as WorkHub24 returns them. */
@@ -175,14 +175,18 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     try {
       const request = sample({
         timeline: [{ key: 'event', label: 'Customer event', at: '2026-12-08T04:00:00.000Z', detail: 'Customer detail must not be logged.' }],
-        documents: [{ kind: 'other', name: 'probe.txt', size: 1, url: `https://wh24.example/${'x'.repeat(2_100)}`, uploadedAt: '2026-12-08T04:00:00.000Z', uploadedBy: 'Nadeesha Fernando' }]
+        documents: [{ kind: 'other', name: 'probe.txt', size: 1, url: `https://wh24.example/${'x'.repeat(4_100)}`, uploadedAt: '2026-12-08T04:00:00.000Z', uploadedBy: 'Nadeesha Fernando' }]
       });
       await new Wh24GatewayStore(rest(fn), filledConfig()).createRequest(request);
-      const update = calls.find((call) => call.method === 'PUT' && call.url.includes('WF-01'))!;
-      const json = update.body['id:fields.WF-01.requestJson'];
-      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/requestJson JSON is \d+ characters/));
+      const store = new Wh24GatewayStore(rest(fn), filledConfig());
+      await store.createRequest({ ...request, customer: { ...request.customer, name: 'Second' } });
+      const update = calls.filter((call) => call.method === 'PUT' && call.url.includes('WF-01')).at(-1)!;
+      // Over datastoreJsonMax: left out of the card, kept by the backend, and only the length is logged.
+      expect(update.body).not.toHaveProperty('id:fields.WF-01.requestJson');
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/requestJson: \d+ characters is over 4000; kept by the backend only/));
       expect(JSON.stringify(warn.mock.calls)).not.toContain('Customer detail must not be logged');
-      expect(JSON.parse(json).timeline[0]).not.toHaveProperty('detail');
+      const kept = JSON.parse(store.sidecar.get('request', 'IBG-2026-01234')!);
+      expect(kept.timeline[0]).not.toHaveProperty('detail');
     } finally {
       warn.mockRestore();
     }
@@ -387,7 +391,7 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     const request = { ...sample(), cardId: '1234', requestRecordId: '400' };
     const { fn, calls } = fakeFetch((c) => {
       if (c.url.includes('views.requests')) return { body: [requestRow(request)] };
-      if (c.url.includes('views.openTasks')) return { body: [{ iD: '8', Card_id: '77', completedDate: null, status: 'NEW' }] };
+      if (c.url.includes('views.openTasks')) return { body: [{ iD: '8', cardId: '77', completedDate: null, status: 'NEW' }] };
       if (c.url.includes('/cards/77')) return { body: { 'id:fields.WF-03.requestNo': 'IBG-2026-01234' } };
       if (c.url.includes('views.taskHistory')) return { body: [{ iD: '9', Task_Name: 'Underwriter Review', completedDate: null }] };
       return { body: {} };
@@ -667,9 +671,10 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     expect(mirror['id:fields.ds_request.requestNo']).toBe('IBG-2026-01234');
     const quote = calls.find((c) => c.method === 'POST' && c.url.includes('ds_quote'))!.body;
     expect(String(quote['id:fields.ds_quote.breakdownJson'] ?? '').length).toBeLessThanOrEqual(255);
-    // The WF-01 card still gets the full requestJson.
+    // The WF-01 card is capped too (a 1,500-character requestJson was rejected there); the backend keeps the full JSON.
     const card = calls.filter((c) => c.method === 'PUT' && c.url.includes('/cards/1234')).at(-1)!.body;
-    expect(JSON.parse(card['id:fields.WF-01.requestJson'])).toHaveProperty('vehicle');
+    expect(card).not.toHaveProperty('id:fields.WF-01.requestJson');
+    expect(JSON.parse(store.sidecar.get('request', 'IBG-2026-01234')!)).toHaveProperty('vehicle');
     expect(warn.mock.calls.flat().join(' ')).not.toMatch(/Kasun|199012345678|774567123/);
     warn.mockRestore();
     // Record ids are numbers.
@@ -686,5 +691,32 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     expect(policyJson.length).toBeLessThanOrEqual(255);
     expect(JSON.parse(policyJson)).toMatchObject({ paymentDue: '2027-01-10' });
     expect(calls[1]!.body).not.toHaveProperty('id:fields.ds_policy.registrationNo');
+  });
+
+  it('reads WorkHub24 datetimes (no zone, microseconds) as UTC', () => {
+    expect(utcDateTime('2026-12-09T03:28:42.773000')).toBe('2026-12-09T03:28:42.773Z');
+    expect(utcDateTime('2026-12-09T03:28:42')).toBe('2026-12-09T03:28:42.000Z');
+    expect(utcDateTime('2026-12-09T03:28:42.773Z')).toBe('2026-12-09T03:28:42.773Z');
+    expect(utcDateTime('2026-12-10')).toBe('2026-12-10');
+    expect(utcDateTime('IBG-2026-00035')).toBe('IBG-2026-00035');
+  });
+
+  it('keeps the full JSON in the backend when WorkHub24 fields are too short, and reads it back', async () => {
+    const cfg = { ...filledConfig(), datastoreJsonMax: 255 };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const writes = fakeFetch((c) => ({ body: { id: c.url.includes('datatables') ? 78 : 1234 } }));
+    const store = new Wh24GatewayStore(rest(writes.fn), cfg);
+    const r = sample({ consent: { maskedMobile: '+94 77 ••• 7123', rounds: 2, attemptsLeft: 1, sentAt: '2026-12-08T04:05:00.000Z' }, prequal: [true, true, false, true, true] });
+    await store.createRequest(r);
+    // Neither the ds_request row nor the WF-01 card got the long JSON.
+    expect(writes.calls.some((c) => JSON.stringify(c.body ?? {}).includes('"prequal'))).toBe(false);
+
+    // A later read of the mirror row (no JSON in it) gets the details from the backend's copy.
+    const row = { ...requestRow(r), 'id:fields.ds_request.requestJson': '', 'id:fields.ds_request.createdAt': '2026-12-08T04:00:00.000000' };
+    const reader = new Wh24GatewayStore(rest(fakeFetch(() => ({ body: [row] })).fn), cfg);
+    (reader as unknown as { sidecar: unknown }).sidecar = store.sidecar;
+    const [listed] = await reader.listRequests({ kind: 'asib' });
+    expect(listed).toMatchObject({ prequal: [true, true, false, true, true], consent: { rounds: 2, attemptsLeft: 1 }, createdAt: '2026-12-08T04:00:00.000Z' });
+    warn.mockRestore();
   });
 });

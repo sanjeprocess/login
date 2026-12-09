@@ -6,10 +6,10 @@ import { POLICY_STATUSES, type AuditEntry, type CoverNote, type DocState, type D
 import type { QuoteBreakdown } from '../insurers/adapter.js';
 import { mapFields, mapOptionalFields, placeholdersLeft, type GatewayWh24Config } from './gatewayConfig.js';
 import { ViewRepository } from './repository.js';
+import { JsonSidecar } from './jsonSidecar.js';
 import type { Wh24Rest } from './rest.js';
 import { openTaskRows } from '../../wh24/httpClient.js';
 
-const JSON_WARNING_LIMIT = 2_000;
 
 function parseJson<T>(raw: unknown, what: string): T {
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as T;
@@ -22,14 +22,6 @@ function parseJson<T>(raw: unknown, what: string): T {
 /** Default datastoreJsonMax: WorkHub24 rejected a 1,532-character ds_request requestJson; 255 is the safe default. */
 export const DEFAULT_DATASTORE_JSON_MAX = 255;
 
-function compactJson(label: string, value: unknown): string {
-  const json = JSON.stringify(value);
-  if (json === undefined) throw new Error(`Could not serialize WorkHub24 ${label}.`);
-  if (json.length > JSON_WARNING_LIMIT) {
-    console.warn(`WorkHub24 ${label} JSON is ${json.length} characters (over ${JSON_WARNING_LIMIT}).`);
-  }
-  return json;
-}
 
 function compactQuote(quote: QuoteBreakdown) {
   const { insurerCode: _insurerCode, insurerName: _insurerName, planName: _planName, exclusions: _exclusions, coverage: _coverage, addOnPrices: _addOnPrices, addOns, ...details } = quote;
@@ -77,7 +69,16 @@ function compactPricingVersion(version: PricingVersion) {
   };
 }
 
-const str = (v: unknown) => (v === null || v === undefined || v === '' ? undefined : String(v));
+/**
+ * WorkHub24 returns datetime fields without a zone ("2026-12-09T03:28:42.773000"), with the same digits the
+ * backend wrote in UTC ("…T03:28:42.773Z"): read them as UTC.
+ */
+export function utcDateTime(v: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v)) return v;
+  const parsed = new Date(`${v.replace(/(\.\d{3})\d+$/, '$1')}Z`);
+  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : v;
+}
+const str = (v: unknown) => (v === null || v === undefined || v === '' ? undefined : utcDateTime(String(v)));
 const yes = (v: unknown) => v === true || /^(yes|true|1)$/i.test(String(v ?? ''));
 const number = (v: unknown, fallback = 0) => {
   const parsed = Number(v);
@@ -168,9 +169,12 @@ export class Wh24GatewayStore implements GatewayStore {
 
   private readonly taskRetryMs: number;
   private readonly clock: () => number;
+  /** Full JSON of each record (WorkHub24 text fields are too short for it). */
+  readonly sidecar: JsonSidecar;
 
-  constructor(private readonly rest: Wh24Rest, private readonly cfg: GatewayWh24Config, options: { ttlMs?: number; now?: () => number; taskRetryMs?: number } = {}) {
+  constructor(private readonly rest: Wh24Rest, private readonly cfg: GatewayWh24Config, options: { ttlMs?: number; now?: () => number; taskRetryMs?: number; sidecarDir?: string } = {}) {
     this.taskRetryMs = options.taskRetryMs ?? 1_000;
+    this.sidecar = new JsonSidecar(options.sidecarDir);
     this.clock = options.now ?? Date.now;
     const missing = placeholdersLeft(cfg);
     if (missing.length) {
@@ -184,11 +188,36 @@ export class Wh24GatewayStore implements GatewayStore {
    * WorkHub24 rejects the whole write otherwise. Readers rebuild from the mapped columns and, for one request,
    * from the WF-01 card, which keeps the full JSON.
    */
+  /** A record's JSON: the WorkHub24 field when it parses, else the backend's copy, else {} (mapped columns only). */
+  private storedJson<T>(raw: unknown, kind: 'request' | 'policy' | 'version', key: string | undefined, label: string): T {
+    try {
+      return parseJson<T>(raw, label);
+    } catch {
+      const kept = this.sidecar.get(kind, key);
+      if (kept) {
+        try {
+          return parseJson<T>(kept, label);
+        } catch {
+          // fall through
+        }
+      }
+      console.warn(`WorkHub24 ${label} is unavailable; rebuilding from mapped fields.`);
+      return {} as T;
+    }
+  }
+
+  /** Keeps the full JSON in the sidecar, and returns it for the WorkHub24 field only when it fits. */
+  private keepJson(kind: 'request' | 'policy' | 'version', key: string, label: string, value: unknown): string | undefined {
+    const json = JSON.stringify(value);
+    if (json !== undefined) this.sidecar.put(kind, key, json);
+    return this.dsJson(label, value);
+  }
+
   private dsJson(label: string, value: unknown): string | undefined {
     const json = JSON.stringify(value);
     const max = this.cfg.datastoreJsonMax ?? DEFAULT_DATASTORE_JSON_MAX;
     if (json === undefined || json.length > max) {
-      if (json !== undefined) console.warn(`WorkHub24 ${label}: ${json.length} characters is over ${max}; left out of the datastore row.`);
+      if (json !== undefined) console.warn(`WorkHub24 ${label}: ${json.length} characters is over ${max}; kept by the backend only.`);
       return undefined;
     }
     return json;
@@ -201,7 +230,7 @@ export class Wh24GatewayStore implements GatewayStore {
     return mapFields(this.cfg.fields['WF-01'], {
       requestNo: r.requestNo || undefined,
       status: r.status,
-      requestJson: r.requestNo ? compactJson('WF-01 requestJson', compactRequest(r)) : undefined,
+      requestJson: r.requestNo ? this.keepJson('request', r.requestNo, 'WF-01 requestJson', compactRequest(r)) : undefined,
       a_partnerCode: r.partnerCode,
       a_partnerName: r.partnerName,
       a_branch: r.branch,
@@ -274,7 +303,7 @@ export class Wh24GatewayStore implements GatewayStore {
       docPhotos: r.documentsStatus?.photos,
       docValuation: r.documentsStatus?.valuation,
       docProposal: r.documentsStatus?.proposal,
-      requestJson: this.dsJson('ds_request requestJson', compactRequest(r))
+      requestJson: this.keepJson('request', r.requestNo, 'ds_request requestJson', compactRequest(r))
     }), ...mapOptionalFields(this.cfg.fields.ds_request, {
       // Readable columns (optional keys).
       createdBy: r.createdBy.name,
@@ -382,13 +411,9 @@ export class Wh24GatewayStore implements GatewayStore {
   private rowToRequest(row: Record<string, unknown>): GatewayRequest | null {
     const f = this.cfg.fields['WF-01'];
     const value = (designId: string) => row[f[designId]];
-    let stored: Partial<GatewayRequest> = {};
-    try {
-      stored = parseJson<Partial<GatewayRequest>>(value('requestJson'), 'request JSON');
-    } catch {
-      console.warn('WorkHub24 WF-01 requestJson is unavailable; rebuilding the request from mapped fields.');
-    }
-    const requestNo = str(value('requestNo')) ?? stored.requestNo ?? str(row.requestNo);
+    const knownNo = str(value('requestNo')) ?? str(row.requestNo);
+    const stored = this.storedJson<Partial<GatewayRequest>>(value('requestJson'), 'request', knownNo, 'WF-01 requestJson');
+    const requestNo = knownNo ?? stored.requestNo;
     if (!requestNo) {
       console.warn('WorkHub24 WF-01 row has no requestNo; it cannot be reconstructed.');
       return null;
@@ -549,12 +574,7 @@ export class Wh24GatewayStore implements GatewayStore {
       return null;
     }
 
-    let stored: Partial<GatewayRequest> = {};
-    try {
-      stored = parseJson<Partial<GatewayRequest>>(value('requestJson'), 'request JSON');
-    } catch {
-      console.warn('WorkHub24 ds_request requestJson is unavailable; rebuilding the request from mapped fields.');
-    }
+    const stored = this.storedJson<Partial<GatewayRequest>>(value('requestJson'), 'request', requestNo, 'ds_request requestJson');
 
     const wf = this.cfg.fields['WF-01'];
     const mappedStatus = value('status');
@@ -771,7 +791,7 @@ export class Wh24GatewayStore implements GatewayStore {
       lastUpdatedAt: p.lastUpdatedAt,
       lastUpdatedBy: p.lastUpdatedBy,
       updateSource: p.updateSource,
-      policyJson: this.dsJson('ds_policy policyJson', compactPolicy(p))
+      policyJson: this.keepJson('policy', p.policyNo, 'ds_policy policyJson', compactPolicy(p))
     }), ...mapOptionalFields(this.cfg.fields.ds_policy, {
       // Readable columns (optional keys).
       insurerName: p.insurerName,
@@ -805,12 +825,7 @@ export class Wh24GatewayStore implements GatewayStore {
   private policyFromRow(row: Record<string, unknown>, requests: Map<string, GatewayRequest>): Policy | null {
     const f = this.cfg.fields.ds_policy;
     const value = (designId: string) => row[f[designId]];
-    let stored: Partial<Policy> = {};
-    try {
-      stored = parseJson<Partial<Policy>>(value('policyJson'), 'policy JSON');
-    } catch {
-      console.warn('WorkHub24 ds_policy policyJson is unavailable; rebuilding the policy from mapped fields.');
-    }
+    const stored = this.storedJson<Partial<Policy>>(value('policyJson'), 'policy', str(value('policyNo')), 'ds_policy policyJson');
 
     const requestNo = str(value('requestNo')) ?? stored.requestNo ?? '';
     const policyNo = str(value('policyNo')) ?? stored.policyNo ?? '';
@@ -879,7 +894,7 @@ export class Wh24GatewayStore implements GatewayStore {
 
   private versionRecordFields(v: PricingVersion) {
     return {
-      ...mapFields(this.cfg.fields.ds_pricing_version, { versionId: v.id, insurerCode: v.insurerCode, version: v.version, status: v.status, versionJson: this.dsJson('ds_pricing_version versionJson', compactPricingVersion(v)) }),
+      ...mapFields(this.cfg.fields.ds_pricing_version, { versionId: v.id, insurerCode: v.insurerCode, version: v.version, status: v.status, versionJson: this.keepJson('version', v.id, 'ds_pricing_version versionJson', compactPricingVersion(v)) }),
       ...mapOptionalFields(this.cfg.fields.ds_pricing_version, {
         // Readable columns (optional keys).
         fileName: v.fileName,
@@ -902,7 +917,7 @@ export class Wh24GatewayStore implements GatewayStore {
       testResult: v.test.failed ? 'Failed' : 'Passed',
       uploadedBy: v.uploadedBy.name,
       approvedBy: v.approvedBy?.name ?? '',
-      versionJson: compactJson('WF-04 versionJson', compactPricingVersion(v))
+      versionJson: this.keepJson('version', v.id, 'WF-04 versionJson', compactPricingVersion(v))
     });
   }
 
@@ -923,12 +938,7 @@ export class Wh24GatewayStore implements GatewayStore {
     return (await this.views.rows('pricingVersions')).flatMap((row) => {
       const f = this.cfg.fields.ds_pricing_version;
       const value = (designId: string) => row[f[designId]];
-      let stored: Partial<PricingVersion> = {};
-      try {
-        stored = parseJson<Partial<PricingVersion>>(value('versionJson'), 'version JSON');
-      } catch {
-        console.warn('WorkHub24 ds_pricing_version versionJson is unavailable; rebuilding the version from mapped fields.');
-      }
+      const stored = this.storedJson<Partial<PricingVersion>>(value('versionJson'), 'version', str(value('versionId')), 'ds_pricing_version versionJson');
       const id = str(value('versionId')) ?? stored.id;
       if (!id) {
         console.warn('WorkHub24 ds_pricing_version row has no versionId; it cannot be reconstructed.');
