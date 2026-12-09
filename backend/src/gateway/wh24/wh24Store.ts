@@ -19,6 +19,9 @@ function parseJson<T>(raw: unknown, what: string): T {
   return parsed as T;
 }
 
+/** Default datastoreJsonMax: WorkHub24 rejected a 1,532-character ds_request requestJson; 255 is the safe default. */
+export const DEFAULT_DATASTORE_JSON_MAX = 255;
+
 function compactJson(label: string, value: unknown): string {
   const json = JSON.stringify(value);
   if (json === undefined) throw new Error(`Could not serialize WorkHub24 ${label}.`);
@@ -176,6 +179,21 @@ export class Wh24GatewayStore implements GatewayStore {
     this.views = new ViewRepository(rest, cfg, options);
   }
 
+  /**
+   * JSON for a datastore text field, or undefined (left out of the row) when it is longer than datastoreJsonMax:
+   * WorkHub24 rejects the whole write otherwise. Readers rebuild from the mapped columns and, for one request,
+   * from the WF-01 card, which keeps the full JSON.
+   */
+  private dsJson(label: string, value: unknown): string | undefined {
+    const json = JSON.stringify(value);
+    const max = this.cfg.datastoreJsonMax ?? DEFAULT_DATASTORE_JSON_MAX;
+    if (json === undefined || json.length > max) {
+      if (json !== undefined) console.warn(`WorkHub24 ${label}: ${json.length} characters is over ${max}; left out of the datastore row.`);
+      return undefined;
+    }
+    return json;
+  }
+
   // ---------- requests (ds_request + WF-01 + ds_quote) ----------
 
   private wf01Fields(r: GatewayRequest): Record<string, unknown> {
@@ -256,7 +274,7 @@ export class Wh24GatewayStore implements GatewayStore {
       docPhotos: r.documentsStatus?.photos,
       docValuation: r.documentsStatus?.valuation,
       docProposal: r.documentsStatus?.proposal,
-      requestJson: compactJson('ds_request requestJson', compactRequest(r))
+      requestJson: this.dsJson('ds_request requestJson', compactRequest(r))
     }), ...mapOptionalFields(this.cfg.fields.ds_request, {
       // Readable columns (optional keys).
       createdBy: r.createdBy.name,
@@ -273,7 +291,7 @@ export class Wh24GatewayStore implements GatewayStore {
       premium: r.referral?.revisedPremium ?? r.quote.final,
       validUntil: r.quote.validUntil,
       pricingVersion: r.quote.pricingVersion,
-      breakdownJson: compactJson('ds_quote breakdownJson', compactQuote(r.quote))
+      breakdownJson: this.dsJson('ds_quote breakdownJson', compactQuote(r.quote))
     }), ...mapOptionalFields(this.cfg.fields.ds_quote, {
       // Readable columns (optional keys).
       insurerName: r.quote.insurerName,
@@ -753,7 +771,7 @@ export class Wh24GatewayStore implements GatewayStore {
       lastUpdatedAt: p.lastUpdatedAt,
       lastUpdatedBy: p.lastUpdatedBy,
       updateSource: p.updateSource,
-      policyJson: compactJson('ds_policy policyJson', compactPolicy(p))
+      policyJson: this.dsJson('ds_policy policyJson', compactPolicy(p))
     }), ...mapOptionalFields(this.cfg.fields.ds_policy, {
       // Readable columns (optional keys).
       insurerName: p.insurerName,
@@ -861,7 +879,7 @@ export class Wh24GatewayStore implements GatewayStore {
 
   private versionRecordFields(v: PricingVersion) {
     return {
-      ...mapFields(this.cfg.fields.ds_pricing_version, { versionId: v.id, insurerCode: v.insurerCode, version: v.version, status: v.status, versionJson: compactJson('ds_pricing_version versionJson', compactPricingVersion(v)) }),
+      ...mapFields(this.cfg.fields.ds_pricing_version, { versionId: v.id, insurerCode: v.insurerCode, version: v.version, status: v.status, versionJson: this.dsJson('ds_pricing_version versionJson', compactPricingVersion(v)) }),
       ...mapOptionalFields(this.cfg.fields.ds_pricing_version, {
         // Readable columns (optional keys).
         fileName: v.fileName,

@@ -21,6 +21,12 @@ export interface GatewayWh24Config {
     'WF-03': { review: string };
     'WF-04': { approve: string };
   };
+  /**
+   * Longest JSON written to a datastore text field (requestJson, quoteJson, policyJson, versionJson). Longer JSON is
+   * left out of the datastore row (WorkHub24 rejects the whole write); the full JSON stays on the workflow card.
+   * Default 255.
+   */
+  datastoreJsonMax?: number;
   fields: {
     'WF-01': Record<string, string>;
     'WF-03': Record<string, string>;

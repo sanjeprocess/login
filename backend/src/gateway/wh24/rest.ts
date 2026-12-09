@@ -110,13 +110,24 @@ export class Wh24Rest {
     await this.call('PUT', `/api/workflows/${this.t}/${encodeURIComponent(workflowId)}/cards/${encodeURIComponent(cardId)}`, fields);
   }
 
+  /**
+   * Datastore bodies: WorkHub24 rejects the whole write (HTML page, HTTP 200) for an empty string in a datetime
+   * or dropdown field, so empty strings and undefined are left out. A value is never cleared this way.
+   */
+  static recordBody(fields: Record<string, unknown>): Record<string, unknown> {
+    return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== '' && v !== undefined));
+  }
+
   async createRecord(datastoreId: string, fields: Record<string, unknown>): Promise<string> {
-    const payload = await this.call('POST', `/api/datatables/${this.t}/${encodeURIComponent(datastoreId)}/records`, fields);
+    const payload = await this.call('POST', `/api/datatables/${this.t}/${encodeURIComponent(datastoreId)}/records`, Wh24Rest.recordBody(fields));
     return Wh24Rest.idOf(payload, 'record create');
   }
 
-  async updateRecord(datastoreId: string, recordId: string, fields: Record<string, unknown>): Promise<void> {
-    await this.call('PUT', `/api/datatables/${this.t}/${encodeURIComponent(datastoreId)}/records/${encodeURIComponent(recordId)}`, fields);
+  /** recordid is a number in WorkHub24 (the "id" a create returns, or the view's iD column). */
+  async updateRecord(datastoreId: string, recordId: string | number, fields: Record<string, unknown>): Promise<void> {
+    const id = String(recordId).trim();
+    if (!/^\d+$/.test(id)) throw new Error(`WH24 record id must be a number (got "${id.slice(0, 20)}").`);
+    await this.call('PUT', `/api/datatables/${this.t}/${encodeURIComponent(datastoreId)}/records/${id}`, Wh24Rest.recordBody(fields));
   }
 
   async view(viewId: string, placeholders: Record<string, string> = {}): Promise<Record<string, unknown>[]> {

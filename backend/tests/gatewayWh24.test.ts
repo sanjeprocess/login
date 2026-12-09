@@ -18,7 +18,8 @@ function filledConfig(): GatewayWh24Config {
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value as object).map(([k, v]) => [k, fill(v, path ? `${path}.${k}` : k)]));
     return value;
   };
-  return fill(loadGatewayWh24Config(undefined, {}), '') as GatewayWh24Config;
+  // Most tests check the JSON content of datastore rows: allow it here; the live cap has its own test.
+  return { ...(fill(loadGatewayWh24Config(undefined, {}), '') as GatewayWh24Config), datastoreJsonMax: 4_000 };
 }
 
 interface Call { method: string; url: string; auth?: string; body?: any }
@@ -650,5 +651,40 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     expect(Object.keys(mirror).some((k) => k.includes('createdByEpf'))).toBe(false);
     await store.audit({ at: 'x', who: 'System', role: 'System', action: 'Cover note issued', record: 'IBG-2026-01234', details: '', recordType: 'Request' });
     expect(Object.keys(calls.at(-1)!.body).some((k) => k.includes('recordType'))).toBe(false);
+  });
+
+  it('live cap: datastore JSON over datastoreJsonMax is left out (the WF-01 card keeps it); no empty strings; numeric record ids', async () => {
+    const cfg = { ...filledConfig(), datastoreJsonMax: undefined };
+    expect(loadGatewayWh24Config(undefined, {}).datastoreJsonMax).toBe(255);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { fn, calls } = fakeFetch((c) => ({ body: { id: c.url.includes('datatables') ? 78 : 1234 } }));
+    const store = new Wh24GatewayStore(rest(fn), cfg);
+    await store.createRequest(sample());
+    const mirror = calls.find((c) => c.method === 'POST' && c.url.includes('ds_request'))!.body;
+    // Rejected by WorkHub24 when too long (a 1,532-character requestJson was): not sent at all.
+    expect(mirror).not.toHaveProperty('id:fields.ds_request.requestJson');
+    expect(Object.values(mirror)).not.toContain('');
+    expect(mirror['id:fields.ds_request.requestNo']).toBe('IBG-2026-01234');
+    const quote = calls.find((c) => c.method === 'POST' && c.url.includes('ds_quote'))!.body;
+    expect(String(quote['id:fields.ds_quote.breakdownJson'] ?? '').length).toBeLessThanOrEqual(255);
+    // The WF-01 card still gets the full requestJson.
+    const card = calls.filter((c) => c.method === 'PUT' && c.url.includes('/cards/1234')).at(-1)!.body;
+    expect(JSON.parse(card['id:fields.WF-01.requestJson'])).toHaveProperty('vehicle');
+    expect(warn.mock.calls.flat().join(' ')).not.toMatch(/Kasun|199012345678|774567123/);
+    warn.mockRestore();
+    // Record ids are numbers.
+    await expect(store.savePolicy({ policyNo: 'P', recordId: 'abc' } as never)).rejects.toThrow('record id must be a number');
+  });
+
+  it('JSON within datastoreJsonMax is still written to the datastore row', async () => {
+    const { fn, calls } = fakeFetch(() => ({ body: { id: 5 } }));
+    const store = new Wh24GatewayStore(rest(fn), { ...filledConfig(), datastoreJsonMax: 255 });
+    await store.audit({ at: 'x', who: 'y', role: 'System', action: 'a', record: 'r', details: '' });
+    expect(calls[0]!.body).not.toHaveProperty('id:fields.ds_audit_log.details');
+    await store.savePolicy({ policyNo: 'P', recordId: '88', requestNo: 'R', insurerCode: 'INS-A', insurerName: 'F', partnerCode: 'FP-01', partnerName: 'B', branch: 'C', customerName: 'K', vehicle: 'V', registrationNo: '', plan: 'Comprehensive', planCode: 'COMP', premium: 1, sumInsured: 1, excess: 0, addOns: [], startDate: '2026-12-10', endDate: '2027-12-09', paymentStatus: 'Paid', paymentDue: '2027-01-10', documents: [], issuedAt: 'x', issuedBy: 'y', policyStatus: 'Active', lastUpdatedAt: 'x', lastUpdatedBy: 'y', updateSource: 'Issued', history: [] });
+    const policyJson = calls[1]!.body['id:fields.ds_policy.policyJson'];
+    expect(policyJson.length).toBeLessThanOrEqual(255);
+    expect(JSON.parse(policyJson)).toMatchObject({ paymentDue: '2027-01-10' });
+    expect(calls[1]!.body).not.toHaveProperty('id:fields.ds_policy.registrationNo');
   });
 });
