@@ -16,7 +16,7 @@ export interface InsurerConfig {
   referralHours: number;
   /** Insurer quote API (API pricing only). Called from the backend, never from WorkHub24. */
   quoteApiUrl: string;
-  /** The partner's commission as a percentage of the premium (management dashboard). */
+  /** The partner's commission as a percentage of the net premium, before the policy fee and taxes (management dashboard). */
   partnerCommissionPct?: number;
   /** Kept for policy documents; not shown on plan tiles. */
   excess: Record<PlanCode, number>;

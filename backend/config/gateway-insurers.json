@@ -1,5 +1,5 @@
 {
-  "_comment": "Insurer metadata for the gateway. Pricing comes from the approved workbook version for each insurer; codes match ds_insurer and insurer-user rows (ds_insurer name, when set, overrides the name here). coverage is the plan tile's \"What's covered\" list (3-5 short lines per plan); exclusions are the tile's \"Key exclusions\" dropdown (an empty list hides it). partnerCommissionPct is the partner's share of the premium (management dashboard). excess is kept for policy documents only.",
+  "_comment": "Insurer metadata for the gateway. Pricing comes from the approved workbook version for each insurer; codes match ds_insurer and insurer-user rows (ds_insurer name, when set, overrides the name here). coverage is the plan tile's \"What's covered\" list (3-5 short lines per plan); exclusions are the tile's \"Key exclusions\" dropdown (an empty list hides it). partnerCommissionPct is the partner's commission rate on net premium, before the policy fee and taxes (management dashboard). excess is kept for policy documents only.",
   "insurers": [
     {
       "code": "INS-A",

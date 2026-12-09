@@ -497,6 +497,18 @@ describe('Policy updates from insurers (portal)', () => {
     expect((await request(app).get(`/api/policies/${encodeURIComponent(policyNo)}`).set(auth(partner))).body.policyStatus).toBe('Expired');
   });
 
+  it('dashboard commission is net premium x the insurer rate (Fairfirst 10%)', async () => {
+    const { app, client } = setup();
+    const { partner } = await issuedPolicy(app, client);
+    const [policy] = (await request(app).get('/api/policies').set(auth(partner))).body;
+    const req = (await request(app).get(`/api/requests/${policy.requestNo}`).set(auth(partner))).body;
+    expect(req.quote.net).toBeLessThan(policy.premium);
+    const dash = (await request(app).get('/api/partner/dashboard?period=month').set(auth(partner))).body;
+    expect(dash.kpis.premiumEarned).toBe(policy.premium);
+    expect(dash.kpis.commissionEarned).toBe(Math.round(req.quote.net * 10) / 100);
+    expect(dash.insurers.find((i: any) => i.insurerCode === 'INS-A').commission).toBe(dash.kpis.commissionEarned);
+  });
+
   it('system audit rows use the WorkHub24 role option System', async () => {
     const { app, client, store } = setup();
     await issuedPolicy(app, client);

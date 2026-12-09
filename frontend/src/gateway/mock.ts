@@ -583,7 +583,14 @@ export class MockIbgApi implements IbgApi {
       const requests = this.requests.filter((r) => this.visible(u, this.reqOwner(r)));
       const policies = this.policies.filter((p) => this.visible(u, p));
       const pct = new Map(this.insurers.map((i) => [i.code, i.commissionPct]));
-      const commission = (p: Policy) => r2((p.premium * (pct.get(p.insurerCode) ?? 0)) / 100);
+      const byNo = new Map(this.requests.map((r) => [r.requestNo, r]));
+      // Net premium (before policy fee and taxes), scaled when a referral loading revised the premium.
+      const netOf = (p: Policy) => {
+        const r = byNo.get(p.requestNo);
+        if (!r || !(r.quote.net > 0) || !(r.quote.final > 0)) return p.premium;
+        return r.referral?.revisedPremium ? (r.quote.net * r.referral.revisedPremium) / r.quote.final : r.quote.net;
+      };
+      const commission = (p: Policy) => r2((netOf(p) * (pct.get(p.insurerCode) ?? 0)) / 100);
       const today = new Date();
       const y = today.getFullYear();
       const start = period === 'year' ? new Date(y, 0, 1) : period === 'month' ? new Date(y, today.getMonth(), 1) : new Date(y, Math.floor(today.getMonth() / 3) * 3, 1);

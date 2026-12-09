@@ -57,7 +57,7 @@ function DashboardBody({ d, periodIndex, onPeriod, showBranches }: { d: PartnerD
   const kpis = [
     kpi('Policies completed', String(k.policiesCompleted), `Issued ${periodLabel}`, I.shield, 'green', 1),
     kpi('Policies pending', String(k.policiesPending), 'Consent, referral, binding, documents or policy', I.clock, 'amber', 1),
-    kpi('Commission earned', lkrShort(k.commissionEarned), `On policies issued ${periodLabel}`, I.money, 'teal', 1),
+    kpi('Commission earned', lkrShort(k.commissionEarned), `Net premium (before policy fee and taxes) × insurer rate, policies issued ${periodLabel}`, I.money, 'teal', 1),
     kpi('Premium earned', lkrShort(k.premiumEarned), `Policies issued ${periodLabel}`, I.card, 'blue', 1),
     kpi('Average turnaround', k.averageTurnaround.label, k.averageTurnaround.count ? `Request to cover note · ${k.averageTurnaround.count} requests` : 'No cover notes in this period', I.renew, 'blue', 1),
   ];

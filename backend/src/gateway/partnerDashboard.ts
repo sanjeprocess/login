@@ -29,6 +29,19 @@ export interface PartnerDashboard {
   renewals: { policyNo: string; customerName: string; vehicle: string; insurerName: string; branch: string; endDate: string; premium: number; daysLeft: number }[];
 }
 
+/**
+ * Net premium of a policy: the request's quote net premium (before the policy fee and taxes). When a referral
+ * loading revised the premium, net is scaled by revisedPremium / the original final premium. Without its
+ * request (or a usable quote) the policy premium is used.
+ */
+export function netPremiumOf(policy: Pick<Policy, 'premium'>, request?: Pick<GatewayRequest, 'quote' | 'referral'>): number {
+  const net = request?.quote?.net;
+  const final = request?.quote?.final;
+  if (!request || !(typeof net === 'number' && net > 0) || !(typeof final === 'number' && final > 0)) return policy.premium;
+  const revised = request.referral?.revisedPremium;
+  return r2(revised ? (net * revised) / final : net);
+}
+
 /** First day (YYYY-MM-DD, Sri Lanka) of the period that contains today. */
 function periodStart(period: Period, today: string): string {
   const [y, m] = today.split('-').map(Number) as [number, number];
@@ -45,7 +58,9 @@ export async function partnerDashboard(service: GatewayService, scope: Scope, pe
   if (scope.kind !== 'partner') throw new Error('The partner dashboard is for partner users.');
   const [requests, policies, insurers] = await Promise.all([service.listRequests(scope), service.listPolicies(scope), service.listInsurers()]);
   const pct = new Map(insurers.map((i) => [i.code, i.partnerCommissionPct ?? 0]));
-  const commission = (p: Pick<Policy, 'insurerCode' | 'premium'>) => r2((p.premium * (pct.get(p.insurerCode) ?? 0)) / 100);
+  const byNo = new Map(requests.map((r) => [r.requestNo, r]));
+  // Commission = net premium x the insurer's partnerCommissionPct (never the gross premium with fee and taxes).
+  const commission = (p: Policy) => r2((netPremiumOf(p, byNo.get(p.requestNo)) * (pct.get(p.insurerCode) ?? 0)) / 100);
 
   const today = sriLankaDate(now);
   const from = periodStart(period, today);
