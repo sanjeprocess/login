@@ -515,5 +515,11 @@ describe('Policy updates from insurers (portal)', () => {
     const system = (await store.listAudit()).filter((a) => a.who === 'System');
     expect(system.length).toBeGreaterThan(0);
     expect(system.every((a) => a.role === 'System')).toBe(true);
+    // Every row has a recordType; user rows carry the user code.
+    const rows = await store.listAudit();
+    expect(rows.find((a) => a.action === 'Created quote')).toMatchObject({ userCode: 'FU-01', recordType: 'Quote' });
+    expect(rows.find((a) => a.action === 'Uploaded policy')).toMatchObject({ userCode: 'IU-01', recordType: 'Policy' });
+    expect(rows.find((a) => a.action === 'Cover note issued')).toMatchObject({ recordType: 'Request' });
+    expect(rows.find((a) => a.action === 'Cover note issued')).not.toHaveProperty('userCode');
   });
 });

@@ -214,6 +214,8 @@ export interface Policy {
   partnerName: string;
   branch: string;
   customerName: string;
+  /** Customer NIC (individual) or business registration No (corporate). */
+  customerNic?: string;
   vehicle: string;
   registrationNo: string;
   plan: string;
@@ -269,6 +271,8 @@ export interface PricingVersion {
   comment?: string;
 }
 
+export type AuditRecordType = 'Request' | 'Quote' | 'Policy' | 'Pricing version' | 'User';
+
 export interface AuditEntry {
   at: string;
   who: string;
@@ -276,4 +280,8 @@ export interface AuditEntry {
   action: string;
   record: string;
   details: string;
+  /** The signed-in user's code (System entries have none). */
+  userCode?: string;
+  /** ds_audit_log recordType dropdown; left empty for actions that fit none (insurer settings). */
+  recordType?: AuditRecordType;
 }

@@ -1,5 +1,5 @@
 {
-  "_comment": "WorkHub24 IDs and field keys for the gateway (GATEWAY_MODE=wh24). Every TODO_FROM_REN is filled in by Ren; the backend refuses to start in wh24 mode while any remain. Datastore views return every row; openTasks is a Tasks History view queried with Workflow_Id and Task_Name only. Request listings come from ds_request, and a WF-01 card is fetched by cardId only when card fields are needed. User, insurer and task-history views may come from .env.local. Task names must match WorkHub24 exactly. requestJson, breakdownJson, policyJson and versionJson are compact JSON stored in plain-text fields; field length limits are not yet known. Round 2: Binding Approval (WF-01) and Approve Version (WF-04) are Input tasks completed with DONE after f_bindingResult / approvalResult is written. The cover note (g_coverNote*) is generated and stored by the backend; g_coverNoteUrl is a signed backend URL. Templates S-06, T-12 and T-13 are configured in WorkHub24 only (the backend sends nothing). Round 3: WorkHub24 sub-workflows cannot map fields back, so the referral result is written to WF-01 referralResult and the WF-01 Input task \"Awaiting Referral Decision\" is completed with DONE. Policy updates (renewal, endorsement, cancellation) have no workflow: they update the ds_policy row.",
+  "_comment": "WorkHub24 IDs and field keys for the gateway (GATEWAY_MODE=wh24). Every TODO_FROM_REN is filled in by Ren; the backend refuses to start in wh24 mode while any remain. Datastore views return every row; openTasks is a Tasks History view queried with Workflow_Id and Task_Name only. Request listings come from ds_request, and a WF-01 card is fetched by cardId only when card fields are needed. User, insurer and task-history views may come from .env.local. Task names must match WorkHub24 exactly. requestJson, breakdownJson, policyJson and versionJson are compact JSON stored in plain-text fields; field length limits are not yet known. Round 2: Binding Approval (WF-01) and Approve Version (WF-04) are Input tasks completed with DONE after f_bindingResult / approvalResult is written. The cover note (g_coverNote*) is generated and stored by the backend; g_coverNoteUrl is a signed backend URL. Templates S-06, T-12 and T-13 are configured in WorkHub24 only (the backend sends nothing). Round 3: WorkHub24 sub-workflows cannot map fields back, so the referral result is written to WF-01 referralResult and the WF-01 Input task \"Awaiting Referral Decision\" is completed with DONE. Policy updates (renewal, endorsement, cancellation) have no workflow: they update the ds_policy row. Round 4: readable columns (ds_request createdBy*, ds_policy insurerName..lineOfBusiness, ds_quote insurerName..createdBy, ds_pricing_version fileName..lineOfBusiness, ds_audit_log userCode/recordType) are optional: a key left out of this file is simply not written.",
   "workflows": {
     "WF-01": "w3a18e862d2",
     "WF-03": "w463a018202",
@@ -137,7 +137,18 @@
       "premium": "finalPremium",
       "validUntil": "validUntil",
       "pricingVersion": "pricingVersion",
-      "breakdownJson": "quoteJson"
+      "breakdownJson": "quoteJson",
+      "insurerName": "insurerName",
+      "lineOfBusiness": "lineOfBusiness",
+      "addOns": "addOns",
+      "sumInsured": "sumInsured",
+      "netPremium": "netPremium",
+      "policyFee": "policyFee",
+      "taxesTotal": "taxesTotal",
+      "referralFlag": "referralFlag",
+      "referralReason": "referralReason",
+      "status": "status",
+      "createdBy": "createdBy"
     },
     "ds_request": {
       "requestNo": "requestNo",
@@ -158,7 +169,9 @@
       "docPhotos": "docPhotos",
       "docValuation": "docValuation",
       "docProposal": "docProposal",
-      "requestJson": "requestJson"
+      "requestJson": "requestJson",
+      "createdBy": "createdBy",
+      "createdByEpf": "createdByEpf"
     },
     "ds_policy": {
       "policyNo": "policyNo",
@@ -174,14 +187,28 @@
       "lastUpdatedAt": "lastUpdatedAt",
       "lastUpdatedBy": "lastUpdatedBy",
       "updateSource": "updateSource",
-      "policyJson": "policyJson"
+      "policyJson": "policyJson",
+      "insurerName": "insurerName",
+      "customerName": "customerName",
+      "nicOrBrNo": "nicOrBrNo",
+      "vehicleSummary": "vehicleSummary",
+      "plan": "plan",
+      "sumInsured": "sumInsured",
+      "renewalDueDate": "renewalDueDate",
+      "lineOfBusiness": "lineOfBusiness"
     },
     "ds_pricing_version": {
       "versionId": "versionId",
       "insurerCode": "insurerCode",
       "version": "version",
       "status": "status",
-      "versionJson": "versionJson"
+      "versionJson": "versionJson",
+      "fileName": "fileName",
+      "uploadedAt": "uploadedAt",
+      "approvedAt": "approvedAt",
+      "testSummary": "testSummary",
+      "wf04CardId": "wf04CardId",
+      "lineOfBusiness": "lineOfBusiness"
     },
     "ds_audit_log": {
       "at": "loggedAt",
@@ -189,7 +216,9 @@
       "role": "role",
       "action": "action",
       "record": "recordId",
-      "details": "summary"
+      "details": "summary",
+      "userCode": "userCode",
+      "recordType": "recordType"
     },
     "ds_insurer": {
       "code": "insurerCode",

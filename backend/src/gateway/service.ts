@@ -21,6 +21,7 @@ import type { GatewayStore } from './store.js';
 import { inScope, policyOwner, requestOwner } from './store.js';
 import type {
   Actor,
+  AuditRecordType,
   Customer,
   FinanceDetails,
   GatewayRequest,
@@ -56,6 +57,17 @@ export const CONSENT_ATTEMPTS = 3;
 export const CONSENT_ROUNDS = 3;
 
 const ROLE_LABEL = { finance: 'Partner', insurer: 'Insurer', asib: 'ASIB' } as const;
+
+/** ds_audit_log recordType (Request / Quote / Policy / Pricing version / User) from the action. */
+export function auditRecordType(action: string): AuditRecordType | undefined {
+  const a = action.toLowerCase();
+  if (a.includes('pricing')) return 'Pricing version';
+  if (a.includes('policy')) return 'Policy';
+  if (a === 'created quote') return 'Quote';
+  if (a.includes('insurer settings')) return undefined;
+  if (a.includes('sign')) return 'User';
+  return 'Request';
+}
 
 interface FullPriceResult {
   quoteDate: string;
@@ -248,7 +260,10 @@ export class GatewayService {
   }
 
   private async audit(actor: Actor | 'System', action: string, record: string, details: string) {
+    const recordType = auditRecordType(action);
     await this.store.audit({
+      ...(actor === 'System' ? {} : { userCode: actor.userCode }),
+      ...(recordType ? { recordType } : {}),
       at: this.iso(),
       who: actor === 'System' ? 'System' : actor.name,
       // ds_audit_log role is a WorkHub24 dropdown: Partner, Insurer, ASIB, System.
@@ -714,6 +729,7 @@ export class GatewayService {
       partnerName: request.partnerName,
       branch: request.branch,
       customerName: request.customer.name,
+      customerNic: request.customer.nic,
       vehicle: `${request.vehicle.make} ${request.vehicle.model}`,
       registrationNo: request.vehicle.registrationNo,
       plan: request.quote.planName,

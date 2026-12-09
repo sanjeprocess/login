@@ -88,6 +88,20 @@ export function mapFields(keys: Record<string, string>, values: Record<string, u
   return out;
 }
 
+/**
+ * Like mapFields, for optional "readable" columns: a design id whose key is not in the config (or still
+ * TODO_FROM_REN) is skipped instead of throwing, and so is an undefined value.
+ */
+export function mapOptionalFields(keys: Record<string, string>, values: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [id, value] of Object.entries(values)) {
+    const key = keys[id];
+    if (value === undefined || !key || key === TODO) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
 /** Every key the backend reads or writes, by config section (a missing key fails only when it is first used). */
 export const REQUIRED_CONFIG_KEYS = {
   workflows: ['WF-01', 'WF-03', 'WF-04'],

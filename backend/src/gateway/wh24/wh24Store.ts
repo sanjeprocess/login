@@ -4,7 +4,7 @@ import { ADD_ON_NAMES, normalizeUsage, PLAN_NAMES, type AddOnCode, type PlanCode
 import type { GatewayStore, InsurerSettingsPatch, StoredQuote, TaskCompletion } from '../store.js';
 import { POLICY_STATUSES, type AuditEntry, type CoverNote, type DocState, type DocumentsStatus, type GatewayRequest, type Policy, type PolicyStatus, type PolicyUpdateSource, type PricingVersion, type Scope } from '../types.js';
 import type { QuoteBreakdown } from '../insurers/adapter.js';
-import { mapFields, placeholdersLeft, type GatewayWh24Config } from './gatewayConfig.js';
+import { mapFields, mapOptionalFields, placeholdersLeft, type GatewayWh24Config } from './gatewayConfig.js';
 import { ViewRepository } from './repository.js';
 import type { Wh24Rest } from './rest.js';
 import { openTaskRows } from '../../wh24/httpClient.js';
@@ -220,7 +220,7 @@ export class Wh24GatewayStore implements GatewayStore {
 
   private requestFields(r: GatewayRequest): Record<string, unknown> {
     if (!isPersistedRequestStatus(r.status)) throw new Error(`Cannot write unsupported ds_request status "${r.status}".`);
-    return mapFields(this.cfg.fields.ds_request, {
+    return { ...mapFields(this.cfg.fields.ds_request, {
       requestNo: r.requestNo,
       cardId: r.cardId ?? '',
       status: r.status,
@@ -241,11 +241,16 @@ export class Wh24GatewayStore implements GatewayStore {
       docValuation: r.documentsStatus?.valuation,
       docProposal: r.documentsStatus?.proposal,
       requestJson: compactJson('ds_request requestJson', compactRequest(r))
-    });
+    }), ...mapOptionalFields(this.cfg.fields.ds_request, {
+      // Readable columns (optional keys).
+      createdBy: r.createdBy.name,
+      createdByEpf: r.createdBy.epfNo ?? ''
+    }) };
   }
 
   private quoteFields(r: GatewayRequest): Record<string, unknown> {
-    return mapFields(this.cfg.fields.ds_quote, {
+    const reasons = r.referral?.reasons ?? r.quote.referral?.reasons ?? [];
+    return { ...mapFields(this.cfg.fields.ds_quote, {
       requestNo: r.requestNo,
       insurerCode: r.quote.insurerCode,
       plan: r.quote.planName,
@@ -253,7 +258,20 @@ export class Wh24GatewayStore implements GatewayStore {
       validUntil: r.quote.validUntil,
       pricingVersion: r.quote.pricingVersion,
       breakdownJson: compactJson('ds_quote breakdownJson', compactQuote(r.quote))
-    });
+    }), ...mapOptionalFields(this.cfg.fields.ds_quote, {
+      // Readable columns (optional keys).
+      insurerName: r.quote.insurerName,
+      lineOfBusiness: r.product ?? 'Motor',
+      addOns: (r.quote.addOns ?? []).map((a) => a.name || ADD_ON_NAMES[a.code]).join(', '),
+      sumInsured: r.quote.sumInsured ?? undefined,
+      netPremium: r.quote.net,
+      policyFee: r.quote.policyFee,
+      taxesTotal: r.quote.taxes,
+      referralFlag: reasons.length || r.referral ? 'Yes' : 'No',
+      referralReason: reasons.join('; '),
+      status: 'Selected',
+      createdBy: r.createdBy.name
+    }) };
   }
 
   async createRequest(request: Omit<GatewayRequest, 'requestNo'>): Promise<GatewayRequest> {
@@ -705,7 +723,7 @@ export class Wh24GatewayStore implements GatewayStore {
   // ---------- policies (ds_policy) ----------
 
   private policyFields(p: Policy) {
-    return mapFields(this.cfg.fields.ds_policy, {
+    return { ...mapFields(this.cfg.fields.ds_policy, {
       policyNo: p.policyNo,
       requestNo: p.requestNo,
       insurerCode: p.insurerCode,
@@ -720,7 +738,17 @@ export class Wh24GatewayStore implements GatewayStore {
       lastUpdatedBy: p.lastUpdatedBy,
       updateSource: p.updateSource,
       policyJson: compactJson('ds_policy policyJson', compactPolicy(p))
-    });
+    }), ...mapOptionalFields(this.cfg.fields.ds_policy, {
+      // Readable columns (optional keys).
+      insurerName: p.insurerName,
+      customerName: p.customerName,
+      nicOrBrNo: p.customerNic,
+      vehicleSummary: [p.vehicle, p.registrationNo].filter(Boolean).join(' · '),
+      plan: p.plan,
+      sumInsured: p.sumInsured ?? undefined,
+      renewalDueDate: p.endDate,
+      lineOfBusiness: 'Motor'
+    }) };
   }
 
   async createPolicy(policy: Policy) {
@@ -775,6 +803,7 @@ export class Wh24GatewayStore implements GatewayStore {
       partnerName: stored.partnerName ?? request?.partnerName ?? '',
       branch: str(value('branch')) ?? stored.branch ?? request?.branch ?? '',
       customerName: stored.customerName ?? request?.customer.name ?? '',
+      customerNic: str(value('nicOrBrNo')) ?? stored.customerNic ?? request?.customer.nic,
       vehicle: stored.vehicle ?? (request ? `${request.vehicle.make} ${request.vehicle.model}`.trim() : ''),
       registrationNo: stored.registrationNo ?? request?.vehicle.registrationNo ?? '',
       plan: stored.plan ?? request?.quote.planName ?? PLAN_NAMES[planCode],
@@ -815,7 +844,18 @@ export class Wh24GatewayStore implements GatewayStore {
   // ---------- pricing versions (ds_pricing_version + WF-04) ----------
 
   private versionRecordFields(v: PricingVersion) {
-    return mapFields(this.cfg.fields.ds_pricing_version, { versionId: v.id, insurerCode: v.insurerCode, version: v.version, status: v.status, versionJson: compactJson('ds_pricing_version versionJson', compactPricingVersion(v)) });
+    return {
+      ...mapFields(this.cfg.fields.ds_pricing_version, { versionId: v.id, insurerCode: v.insurerCode, version: v.version, status: v.status, versionJson: compactJson('ds_pricing_version versionJson', compactPricingVersion(v)) }),
+      ...mapOptionalFields(this.cfg.fields.ds_pricing_version, {
+        // Readable columns (optional keys).
+        fileName: v.fileName,
+        uploadedAt: v.uploadedAt,
+        approvedAt: v.approvedAt,
+        testSummary: `${v.test.passed} of ${v.test.total} passed`,
+        wf04CardId: v.cardId && Number.isFinite(Number(v.cardId)) ? Number(v.cardId) : undefined,
+        lineOfBusiness: 'Motor'
+      })
+    };
   }
 
   private versionCardFields(v: PricingVersion) {
@@ -895,7 +935,8 @@ export class Wh24GatewayStore implements GatewayStore {
 
   async audit(entry: AuditEntry) {
     try {
-      await this.rest.createRecord(this.cfg.datastores.ds_audit_log, mapFields(this.cfg.fields.ds_audit_log, { ...entry }));
+      const { userCode, recordType, ...core } = entry;
+      await this.rest.createRecord(this.cfg.datastores.ds_audit_log, { ...mapFields(this.cfg.fields.ds_audit_log, core), ...mapOptionalFields(this.cfg.fields.ds_audit_log, { userCode, recordType }) });
     } finally {
       this.views.invalidate('ds_audit_log');
     }

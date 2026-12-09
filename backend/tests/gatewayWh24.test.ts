@@ -595,4 +595,60 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
       { path: 'fields.ds_policy.policyStatus', problem: 'empty' }
     ]);
   });
+
+  it('writes the readable columns to ds_request, ds_quote, ds_policy, ds_pricing_version and ds_audit_log', async () => {
+    const { fn, calls } = fakeFetch((c) => ({ body: { id: c.url.includes('datatables') ? 78 : 1234 } }));
+    const store = new Wh24GatewayStore(rest(fn), filledConfig());
+    const r = sample({
+      createdBy: { userCode: 'FU-01', name: 'Nadeesha Fernando', epfNo: 'BOC-10482' },
+      quote: { ...sample().quote, net: 200_000, policyFee: 500, taxes: 40_065, addOns: [{ code: 'SRCC', name: 'Riot / SRCC', amount: 4_000, withTaxes: 4_720 }] } as never,
+      referral: { source: 'rules', reasons: ['Driver under 25'], referredAt: '2026-12-08T04:00:00.000Z', dueBy: '2026-12-08T08:00:00.000Z' }
+    });
+    await store.createRequest(r);
+    const mirror = calls.find((c) => c.method === 'POST' && c.url.includes('ds_request'))!.body;
+    expect(mirror).toMatchObject({ 'id:fields.ds_request.createdBy': 'Nadeesha Fernando', 'id:fields.ds_request.createdByEpf': 'BOC-10482' });
+    const quote = calls.find((c) => c.method === 'POST' && c.url.includes('ds_quote'))!.body;
+    expect(quote).toMatchObject({
+      'id:fields.ds_quote.insurerName': 'Fairfirst Insurance', 'id:fields.ds_quote.lineOfBusiness': 'Motor', 'id:fields.ds_quote.addOns': 'Riot / SRCC',
+      'id:fields.ds_quote.sumInsured': 8_000_000, 'id:fields.ds_quote.netPremium': 200_000, 'id:fields.ds_quote.policyFee': 500, 'id:fields.ds_quote.taxesTotal': 40_065,
+      'id:fields.ds_quote.referralFlag': 'Yes', 'id:fields.ds_quote.referralReason': 'Driver under 25', 'id:fields.ds_quote.status': 'Selected', 'id:fields.ds_quote.createdBy': 'Nadeesha Fernando'
+    });
+
+    await store.createPolicy({
+      policyNo: 'P1', requestNo: 'IBG-2026-01234', insurerCode: 'INS-C', insurerName: 'HNB General Insurance', partnerCode: 'FP-01', partnerName: 'Bank of Ceylon', branch: 'Colombo 02',
+      customerName: 'Kasun Perera', customerNic: '199012345678', vehicle: 'Toyota Aqua', registrationNo: 'CAB-4521', plan: 'Third Party', planCode: 'TP', premium: 12_000, sumInsured: null, excess: 0, addOns: [],
+      startDate: '2026-12-10', endDate: '2027-12-09', paymentStatus: 'Payment pending', paymentDue: '2027-01-10', documents: [], issuedAt: '2026-12-08T05:00:00.000Z', issuedBy: 'X',
+      policyStatus: 'Active', lastUpdatedAt: '2026-12-08T05:00:00.000Z', lastUpdatedBy: 'X', updateSource: 'Issued', history: []
+    });
+    const policy = calls.find((c) => c.method === 'POST' && c.url.includes('ds_policy'))!.body;
+    expect(policy).toMatchObject({
+      'id:fields.ds_policy.insurerName': 'HNB General Insurance', 'id:fields.ds_policy.customerName': 'Kasun Perera', 'id:fields.ds_policy.nicOrBrNo': '199012345678',
+      'id:fields.ds_policy.vehicleSummary': 'Toyota Aqua · CAB-4521', 'id:fields.ds_policy.plan': 'Third Party', 'id:fields.ds_policy.renewalDueDate': '2027-12-09', 'id:fields.ds_policy.lineOfBusiness': 'Motor'
+    });
+    // Third Party has no sum insured: the column is left out.
+    expect(policy).not.toHaveProperty('id:fields.ds_policy.sumInsured');
+
+    await store.createPricingVersion({ id: 'v1', insurerCode: 'INS-A', insurerName: 'Fairfirst Insurance', version: 'v1', fileName: 'a.xlsx', uploadedBy: { userCode: 'AU-01', name: 'A' }, uploadedAt: '2026-12-08T05:00:00.000Z', status: 'Testing', test: { passed: 12, failed: 0, total: 12, largestChange: '', cases: [] } });
+    const versionRows = calls.filter((c) => c.url.includes('ds_pricing_version'));
+    expect(versionRows[0]!.body).toMatchObject({ 'id:fields.ds_pricing_version.fileName': 'a.xlsx', 'id:fields.ds_pricing_version.testSummary': '12 of 12 passed', 'id:fields.ds_pricing_version.lineOfBusiness': 'Motor' });
+    // The WF-04 card id is known on the second write, as a number.
+    expect(versionRows[1]!.body['id:fields.ds_pricing_version.wf04CardId']).toBe(1234);
+
+    await store.audit({ at: '2026-12-08T05:00:00.000Z', who: 'Nadeesha Fernando', role: 'Partner', action: 'Created quote', record: 'IBG-2026-01234', details: '', userCode: 'FU-01', recordType: 'Quote' });
+    expect(calls.at(-1)!.body).toMatchObject({ 'id:fields.ds_audit_log.userCode': 'FU-01', 'id:fields.ds_audit_log.recordType': 'Quote', 'id:fields.ds_audit_log.action': 'Created quote' });
+  });
+
+  it('skips a readable column whose key is not in the config, without throwing', async () => {
+    const cfg = filledConfig();
+    delete (cfg.fields.ds_request as Record<string, string>).createdByEpf;
+    delete (cfg.fields.ds_audit_log as Record<string, string>).recordType;
+    const { fn, calls } = fakeFetch((c) => ({ body: { id: c.url.includes('datatables') ? 78 : 1234 } }));
+    const store = new Wh24GatewayStore(rest(fn), cfg);
+    await store.createRequest(sample({ createdBy: { userCode: 'FU-01', name: 'Nadeesha Fernando', epfNo: 'BOC-10482' } }));
+    const mirror = calls.find((c) => c.method === 'POST' && c.url.includes('ds_request'))!.body;
+    expect(mirror['id:fields.ds_request.createdBy']).toBe('Nadeesha Fernando');
+    expect(Object.keys(mirror).some((k) => k.includes('createdByEpf'))).toBe(false);
+    await store.audit({ at: 'x', who: 'System', role: 'System', action: 'Cover note issued', record: 'IBG-2026-01234', details: '', recordType: 'Request' });
+    expect(Object.keys(calls.at(-1)!.body).some((k) => k.includes('recordType'))).toBe(false);
+  });
 });
