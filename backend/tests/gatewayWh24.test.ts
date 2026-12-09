@@ -764,4 +764,33 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     expect(sameCardValue('Awaiting consent', 'Binding')).toBe(false);
     expect(sameCardValue(null, 'x')).toBe(false);
   });
+
+  it('card save: stops when the workflow sets the value itself; after the window it logs field names and still updates ds_request', async () => {
+    const r = sample({ cardId: '1234', requestRecordId: '400', status: 'Policy issued' });
+    const cfg = filledConfig();
+    const fields = (new Wh24GatewayStore(rest(fakeFetch(() => ({ body: {} })).fn), cfg) as unknown as { wf01Fields: (x: unknown) => Record<string, unknown> }).wf01Fields(r);
+    // WF-01 is still finishing: the first read shows the old status, the next one the status it set itself.
+    let reads = 0;
+    const settling = fakeFetch((c) => {
+      if (c.method === 'GET' && c.url.includes('/cards/1234')) return { body: { ...fields, 'id:fields.WF-01.status': ++reads === 1 ? 'Awaiting policy' : 'Policy issued' } };
+      if (c.method === 'PUT' && c.url.includes('/cards/')) return { type: 'text/html', body: '<html></html>' };
+      return { body: {} };
+    });
+    await new Wh24GatewayStore(rest(settling.fn), cfg, { cardRetryMs: 1 }).saveRequest(r);
+    expect(settling.calls.filter((c) => c.method === 'PUT' && c.url.includes('/cards/'))).toHaveLength(1);
+    expect(settling.calls.some((c) => c.url.includes('ds_request/records/400'))).toBe(true);
+
+    // The workflow has ended and never takes the write: field names are logged, ds_request is still updated.
+    let t = 0;
+    const closed = fakeFetch((c) => {
+      if (c.method === 'GET' && c.url.includes('/cards/1234')) return { body: { ...fields, 'id:fields.WF-01.status': 'Awaiting policy' } };
+      if (c.method === 'PUT' && c.url.includes('/cards/')) return { type: 'text/html', body: '<html></html>' };
+      return { body: {} };
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await new Wh24GatewayStore(rest(closed.fn), cfg, { cardRetryMs: 0, cardSettleMs: 3_000, now: () => (t += 1_000) }).saveRequest(r);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('kept refusing the card save (id:fields.WF-01.status)'));
+    warn.mockRestore();
+    expect(closed.calls.some((c) => c.method === 'PUT' && c.url.includes('ds_request/records/400'))).toBe(true);
+  });
 });

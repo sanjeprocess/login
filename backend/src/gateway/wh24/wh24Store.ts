@@ -388,12 +388,29 @@ export class Wh24GatewayStore implements GatewayStore {
    * Saves only the card fields whose value differs from the card. WorkHub24 rejects a whole card update when it
    * touches a field that is read-only at the card's current step (seen live: the full save after consent, with the
    * card at "Binding Approval", was rejected; WF-01 had already set the status itself).
+   * The card is read again before every retry, so a field the workflow sets itself (the status) drops out. If
+   * WorkHub24 still refuses after cardSettleMs (seen live: card 42 after "Awaiting Policy Upload", when WF-01 had
+   * ended), the save is a mirror of what WorkHub24 already accepted: the field names (never values) are logged and
+   * the save goes on to the ds_request row. Task results are written by completeTask and still fail loudly.
    */
   private async updateCardChanges(workflowId: string, cardId: string, fields: Record<string, unknown>) {
-    const card = await this.rest.getCard(workflowId, cardId);
-    const changed = Object.fromEntries(Object.entries(fields).filter(([key, value]) => !sameCardValue(card[key], value)));
-    if (!Object.keys(changed).length) return;
-    await this.updateCardSettling(workflowId, cardId, changed);
+    const deadline = this.clock() + this.cardSettleMs;
+    let changed: Record<string, unknown> = {};
+    for (let attempt = 1; ; attempt++) {
+      const card = await this.rest.getCard(workflowId, cardId);
+      changed = Object.fromEntries(Object.entries(fields).filter(([key, value]) => !sameCardValue(card[key], value)));
+      if (!Object.keys(changed).length) return;
+      try {
+        await this.rest.updateCard(workflowId, cardId, changed);
+        if (attempt > 1) console.warn(`WorkHub24 accepted the card save on attempt ${attempt}.`);
+        return;
+      } catch (error) {
+        if (!(error instanceof Wh24HttpError)) throw error;
+        if (this.clock() >= deadline) break;
+        await sleep(Math.max(0, Math.min(this.cardRetryMs, deadline - this.clock())));
+      }
+    }
+    console.warn(`WorkHub24 kept refusing the card save (${Object.keys(changed).join(', ')}); the ds_request row is updated.`);
   }
 
   private quoteFromRow(row: Record<string, unknown>, stored?: Partial<QuoteBreakdown>): QuoteBreakdown {
