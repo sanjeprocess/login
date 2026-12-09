@@ -27,8 +27,8 @@
     "taskHistory": "TODO_FROM_REN"
   },
   "viewColumns": {
-    "cardId": "TODO_FROM_REN",
-    "recordId": "TODO_FROM_REN",
+    "cardId": "cardId",
+    "recordId": "iD",
     "taskId": "iD",
     "taskCardId": "Card_id",
     "taskCompletedDate": "completedDate",
@@ -140,7 +140,7 @@
       "breakdownJson": "quoteJson"
     },
     "ds_request": {
-      "requestNo": "TODO_FROM_REN",
+      "requestNo": "requestNo",
       "cardId": "cardId",
       "status": "status",
       "partnerCode": "partnerCode",
@@ -177,11 +177,11 @@
       "policyJson": "policyJson"
     },
     "ds_pricing_version": {
-      "versionId": "TODO_FROM_REN",
+      "versionId": "versionId",
       "insurerCode": "insurerCode",
-      "version": "TODO_FROM_REN",
+      "version": "version",
       "status": "status",
-      "versionJson": "TODO_FROM_REN"
+      "versionJson": "versionJson"
     },
     "ds_audit_log": {
       "at": "loggedAt",

@@ -578,7 +578,8 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     const cfg = loadGatewayWh24Config(undefined, {});
     const check = checkGatewayConfig(cfg);
     expect(check.invalid).toEqual([]);
-    expect(check.placeholders).toEqual(expect.arrayContaining(['viewColumns.cardId', 'viewColumns.recordId', 'fields.ds_request.requestNo', 'fields.ds_pricing_version.versionId']));
+    // Only the views that come from .env.local are left.
+    expect(check.placeholders.sort()).toEqual(['views.financeUsers', 'views.insurerUsers', 'views.insurers', 'views.taskHistory']);
     expect(cfg.tasks['WF-01'].referral).toBe('Awaiting Referral Decision');
     expect(cfg.fields['WF-01'].referralResult).toBe('referralResult');
 
