@@ -40,6 +40,7 @@ export const CH: Record<string, [string, string]> = {
   Active: ['#E8F5EE', '#1F7A55'], Inactive: ['#EEF1F5', '#5B6577'], Draft: ['#EEF1F5', '#5B6577'], Testing: ['#FFF4E0', '#8A5A00'],
   Approved: ['#E6F4F5', '#0B5F66'], Live: ['#E8F5EE', '#1F7A55'], Retired: ['#EEF1F5', '#5B6577'], Failed: ['#FDECEE', '#C2273B'], Passed: ['#E8F5EE', '#1F7A55'],
   Rejected: ['#FDECEE', '#C2273B'],
+  Renewed: ['#E6F4F5', '#0B5F66'], Endorsed: ['#EEEBFA', '#4A3D9E'], Cancelled: ['#FDECEE', '#C2273B'],
   'Possible duplicate': ['#FFF4E0', '#8A5A00'], 'Missing email': ['#FFF4E0', '#8A5A00'], Incomplete: ['#FFF4E0', '#8A5A00'], 'Data OK': ['#E8F5EE', '#1F7A55'],
   API: ['#EEF4FB', '#0055A5'], Macro: ['#E6F4F5', '#0B5F66'], Portal: ['#D6E5F5', '#003870'], Desk: ['#EEF1F5', '#14213D'],
   'Stop quote': ['#FDECEE', '#C2273B'], Refer: ['#FFF4E0', '#8A5A00'], Continue: ['#E8F5EE', '#1F7A55'], 'Due in 6 days': ['#FFF4E0', '#8A5A00'],

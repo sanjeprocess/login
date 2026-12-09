@@ -13,7 +13,7 @@ import { defaultLanding } from './lib/safeNext';
 import { QuoteWizard } from './gateway/QuoteWizard';
 import { PartnerHome, PartnerPolicies, PartnerRequests } from './gateway/screens/partner';
 import { PolicyDetail, RequestDetail } from './gateway/screens/shared';
-import { InsurerBindingApprove, InsurerBindings, InsurerHome, InsurerPolicies, InsurerReferral, InsurerReferrals, InsurerUpload, InsurerUploads } from './gateway/screens/insurer';
+import { InsurerBindingApprove, InsurerBindings, InsurerHome, InsurerPolicies, InsurerPolicyDetail, InsurerReferral, InsurerReferrals, InsurerUpload, InsurerUploads } from './gateway/screens/insurer';
 import { AsibAudit, AsibOverview, AsibPartners, AsibPricing, AsibQueue, AsibRequestDetail } from './gateway/screens/asib';
 import { STATIC_SCREENS, StaticScreen } from './gateway/screens/static';
 import { PartnerDashboardScreen } from './gateway/screens/dashboard';
@@ -70,7 +70,7 @@ export function App() {
       <Route path="/i/uploads/:no" element={as('insurer', <InsurerUpload />)} />
       <Route path="/i/requests/:no" element={as('insurer', <RequestDetail role="insurer" />)} />
       <Route path="/i/policies" element={as('insurer', <InsurerPolicies />)} />
-      <Route path="/i/policies/:no" element={as('insurer', <PolicyDetail role="insurer" />)} />
+      <Route path="/i/policies/:no" element={as('insurer', <InsurerPolicyDetail />)} />
 
       {/* ASIB */}
       <Route path="/a/overview" element={as('asib', <AsibOverview />)} />

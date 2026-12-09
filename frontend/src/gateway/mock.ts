@@ -12,6 +12,7 @@ import type {
   InsurerSettings,
   PlanCode,
   Policy,
+  PolicyUpdateInput,
   PricingVersion,
   Quote,
   QuoteInput,
@@ -420,13 +421,57 @@ export class MockIbgApi implements IbgApi {
       customerName: r.customer.name, vehicle: `${r.vehicle.make} ${r.vehicle.model}`, registrationNo: r.vehicle.registrationNo, plan: r.quote.planName, planCode: r.quote.plan,
       premium: r.referral?.revisedPremium ?? r.quote.final, sumInsured: r.quote.sumInsured, excess: r.quote.excess ?? 0, addOns: r.quote.addOns.map((a) => a.name),
       startDate, endDate, paymentStatus: 'Payment pending', paymentDue: due.toISOString().slice(0, 10), documents: r.documents.filter((d) => d.kind !== 'other'), issuedAt: at, issuedBy: by,
+      policyStatus: 'Active', lastUpdatedAt: at, lastUpdatedBy: by, updateSource: 'Issued', history: [],
     };
+  }
+
+  /** Past its end date (and not cancelled): read as Expired, as the backend does. */
+  private withExpiry(p: Policy): Policy {
+    return p.policyStatus !== 'Cancelled' && p.endDate < today() ? { ...p, policyStatus: 'Expired' } : p;
+  }
+
+  /** Same rules as POST /api/insurer/policies/:policyNo/update. */
+  async updatePolicy(token: string, no: string, input: PolicyUpdateInput) {
+    try {
+      const u = this.user(token);
+      if (u.role !== 'insurer') throw new ApiError('NOT_AUTHORISED', 'Only the insurer can update its policies.');
+      const stored = this.policies.find((x) => x.policyNo === no);
+      if (!stored || !this.visible(u, stored)) throw new ApiError('LINK_INVALID', 'Policy not found.');
+      const p = this.withExpiry(stored);
+      if (p.policyStatus === 'Cancelled') throw new ApiError('ALREADY_SUBMITTED', 'This policy has been cancelled and cannot be changed.');
+      const fields: Record<string, string> = {};
+      if (!input.note.trim()) fields.note = 'Describe the change.';
+      if (input.change === 'Renewal') {
+        if (!input.startDate) fields.startDate = 'Enter the renewed start date.';
+        if (!input.endDate) fields.endDate = 'Enter the renewed end date.';
+        if (input.startDate && input.startDate <= p.startDate) fields.startDate = 'The renewal must start after the current start date.';
+      }
+      if (input.change === 'Cancellation' && (input.startDate || input.endDate || input.premium !== undefined)) fields.change = 'A cancellation takes only a note and an optional document.';
+      if (input.premium !== undefined && !(Number.isFinite(input.premium) && input.premium > 0)) fields.premium = 'Enter a premium above zero.';
+      const startDate = input.startDate || p.startDate;
+      const endDate = input.endDate || p.endDate;
+      if (!fields.startDate && !fields.endDate && endDate <= startDate) fields.endDate = 'Must be after the start date';
+      if (Object.keys(fields).length) throw new ApiError('VALIDATION', 'Check the highlighted fields.', { fields });
+      const at = new Date().toISOString();
+      const toStatus = input.change === 'Renewal' ? 'Renewed' as const : input.change === 'Endorsement' ? 'Endorsed' as const : 'Cancelled' as const;
+      const premium = input.premium ?? p.premium;
+      const documentUrl = input.document ? '#' : undefined;
+      Object.assign(stored, {
+        startDate, endDate, premium, policyStatus: toStatus, lastUpdatedAt: at, lastUpdatedBy: u.name, updateSource: 'Portal',
+        history: [...stored.history, { at, by: u.name, source: 'Portal', change: input.change, fromStatus: p.policyStatus, toStatus, startDate, endDate, premium, note: input.note.trim(), ...(documentUrl ? { documentUrl } : {}) }],
+        documents: input.document ? [...stored.documents, { kind: 'other', name: `${input.change} · ${input.document.name}`, size: input.document.size, url: '#', uploadedAt: at, uploadedBy: stored.insurerName }] : stored.documents,
+      } satisfies Partial<Policy>);
+      this.audit(u, `Policy ${input.change.toLowerCase()}`, no, input.note.trim());
+      return this.wait(clone(stored));
+    } catch (e) {
+      return this.fail(e as ApiError);
+    }
   }
 
   async listPolicies(token: string) {
     try {
       const u = this.user(token);
-      return this.wait(this.policies.filter((p) => this.visible(u, p)));
+      return this.wait(this.policies.filter((p) => this.visible(u, p)).map((p) => this.withExpiry(p)));
     } catch (e) {
       return this.fail(e as ApiError);
     }
@@ -437,7 +482,7 @@ export class MockIbgApi implements IbgApi {
       const u = this.user(token);
       const p = this.policies.find((x) => x.policyNo === no);
       if (!p || !this.visible(u, p)) throw new ApiError('LINK_INVALID', 'Policy not found.');
-      return this.wait(p);
+      return this.wait(this.withExpiry(p));
     } catch (e) {
       return this.fail(e as ApiError);
     }
@@ -725,7 +770,13 @@ export class MockIbgApi implements IbgApi {
         end.setUTCFullYear(end.getUTCFullYear() + 1);
         end.setUTCDate(end.getUTCDate() - 1);
         const policy = this.policyOf(r, start, end.toISOString().slice(0, 10), at, r.binding.by);
-        if (ago > 1000) policy.paymentStatus = 'Paid';
+        if (ago > 1000) {
+          policy.paymentStatus = 'Paid';
+          // An older policy the insurer has since endorsed on the portal.
+          const endorsedAt = hours(ago / 2).toISOString();
+          policy.history.push({ at: endorsedAt, by: r.binding.by, source: 'Portal', change: 'Endorsement', fromStatus: 'Active', toStatus: 'Endorsed', startDate: policy.startDate, endDate: policy.endDate, premium: Math.round(policy.premium * 1.04), note: 'Second named driver added', documentUrl: '#' });
+          Object.assign(policy, { policyStatus: 'Endorsed', premium: Math.round(policy.premium * 1.04), lastUpdatedAt: endorsedAt, lastUpdatedBy: r.binding.by, updateSource: 'Portal' });
+        }
         this.policies.unshift(policy);
       }
     }

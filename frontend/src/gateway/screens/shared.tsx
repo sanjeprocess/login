@@ -1,12 +1,12 @@
-import { useRef, useState, type ClipboardEvent } from 'react';
+import { useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ApiError } from '../../api/types';
 import { useLoad } from '../../lib/useLoad';
 import { useIbg } from '../api';
-import { Banner, Blocks, btns, Cc, ChecklistView, custom, docs, Icon, kpi, kv, tl, type Block, type KvItem } from '../blocks';
+import { Banner, Blocks, btns, Cc, ChecklistView, Chip, custom, docs, Icon, kpi, kv, tl, type Block, type KvItem } from '../blocks';
 import { dateLong, dateTime, extOf, fileSize, lkr, timeOf, whole } from '../format';
 import { I } from '../theme';
-import { DOCUMENT_ROWS, type GatewayRequest, type IbgApi, type Policy } from '../types';
+import { DOCUMENT_ROWS, POLICY_STATUSES, type GatewayRequest, type IbgApi, type Policy } from '../types';
 import { LoadState, useWorkspaceSession, Workspace, type Role } from '../Workspace';
 
 /** Load gateway data for the signed-in role. */
@@ -234,20 +234,73 @@ export function RequestDetail({ role, extra }: { role: Role; extra?: (r: Gateway
   );
 }
 
-/** Policy detail (d-policy), for every role within scope. */
-export function PolicyDetail({ role }: { role: Role }) {
+export const SOURCE_LABEL: Record<Policy['updateSource'], string> = { Issued: 'Policy issued', Portal: 'Insurer portal', API: 'Insurer API' };
+
+/**
+ * Policy detail (d-policy), for every role within scope. The insurer screen passes `update`: an
+ * "Update policy" button that opens its form above the policy (not for a cancelled policy).
+ */
+export function PolicyDetail({ role, update }: { role: Role; update?: (p: Policy, close: (changed: boolean) => void) => ReactNode }) {
   const { no = '' } = useParams();
   const { data: p, error, loading, reload } = useGatewayData(role, (api, t) => api.getPolicy(t, no), [no]);
+  const [editing, setEditing] = useState(false);
   const pdf = p?.documents.find((d) => d.kind === 'policy');
+  const canUpdate = Boolean(update && p && p.policyStatus !== 'Cancelled');
+  const btn = canUpdate
+    ? { l: editing ? 'Close update' : 'Update policy', icon: I.renew, onClick: () => setEditing(!editing) }
+    : { l: 'Download policy PDF', icon: I.upload, disabled: !pdf, onClick: () => pdf && window.open(pdf.url, '_blank', 'noopener') };
+  const close = (changed: boolean) => {
+    setEditing(false);
+    if (changed) void reload();
+  };
+  const blocks = p ? policyBlocks(p) : [];
+  if (p && editing && update) blocks.unshift(custom(update(p, close), { title: 'Update policy', sub: 'Renewal, endorsement or cancellation. Partner and ASIB see the change at once.', span: 12 }));
   return (
     <Workspace
       role={role}
-      active={role === 'asib' ? 'pol' : 'pol'}
-      h={p ? { pre: `Policy ${p.policyNo}`, sub: `${p.customerName} · ${p.vehicle} ${p.registrationNo} · ${p.insurerName}`, btn: { l: 'Download policy PDF', icon: I.upload, disabled: !pdf, onClick: () => pdf && window.open(pdf.url, '_blank', 'noopener') } } : { pre: `Policy ${no}`, sub: '' }}
+      active="pol"
+      h={p ? { pre: `Policy ${p.policyNo}`, sub: `${p.customerName} · ${p.vehicle} ${p.registrationNo} · ${p.insurerName}`, btn } : { pre: `Policy ${no}`, sub: '' }}
     >
       <LoadState loading={loading && !p} error={error} onRetry={reload} />
-      {p && <Blocks screen="d-policy" blocks={policyBlocks(p)} />}
+      {p && <Blocks screen="d-policy" blocks={blocks} />}
     </Workspace>
+  );
+}
+
+/** Policy status filter for policy lists ('' = every status). */
+export function PolicyStatusFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="ibg-policy-filter">
+      <span className="ibg-label">Policy status</span>
+      <select className="ibg-select" aria-label="Policy status" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">All statuses</option>
+        {POLICY_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
+      </select>
+    </label>
+  );
+}
+
+/** "Changes" on the policy detail: newest first, with the document the insurer attached. */
+function PolicyChanges({ p }: { p: Policy }) {
+  if (!p.history.length) return <p className="ibg-hint" style={{ margin: 0, fontSize: 14 }}>No changes since the policy was issued.</p>;
+  return (
+    <ul className="ibg-list" aria-label="Policy changes">
+      {[...p.history].reverse().map((h, i) => (
+        <li key={`${h.at}-${i}`}>
+          <span className="ibg-av">{h.change.slice(0, 1)}</span>
+          <div className="ibg-list-mid">
+            <span className="ibg-list-t">{h.change} · {h.fromStatus} to {h.toStatus}</span>
+            <span className="ibg-list-s">{dateTime(h.at)} · {h.by} · {SOURCE_LABEL[h.source]}</span>
+            <span className="ibg-list-s">{h.note}</span>
+            <span className="ibg-list-s">{dateLong(h.startDate)} – {dateLong(h.endDate)} · {lkr(h.premium)}</span>
+          </div>
+          <div className="ibg-list-right">
+            <Chip s={h.toStatus} />
+            {h.documentUrl && <a className="ibg-cover-link" href={h.documentUrl} target="_blank" rel="noopener noreferrer"><Icon d={I.pdf} size={16} sw={2} />Document</a>}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -268,10 +321,12 @@ function policyBlocks(p: Policy): Block[] {
       ['Policy No', p.policyNo], ['Insurer', p.insurerName], ['Plan', p.plan], ['Period', `${dateLong(p.startDate)} – ${dateLong(p.endDate)}`],
       ['Sum insured', p.sumInsured === null ? 'Third-party liability' : lkr(p.sumInsured)], ['Excess', p.excess ? lkr(p.excess) : 'None'],
       ['Add-ons', p.addOns.length ? p.addOns.join(', ') : 'None'], ['Interested party', partnerOf(p)], ['Payment status', Cc(p.paymentStatus)],
+      ['Policy status', Cc(p.policyStatus)], ['Last updated', `${dateTime(p.lastUpdatedAt)} · ${p.lastUpdatedBy} · ${SOURCE_LABEL[p.updateSource]}`],
     ], { span: 7, kvMin: '180px' }),
     p.documents.length
       ? docs('Documents', p.documents.map((d) => [extOf(d.name), d.name, `${fileSize(d.size)} · uploaded by ${d.uploadedBy}`, d.kind === 'qr' ? 'View' : 'Download', () => window.open(d.url, '_blank', 'noopener')]), { span: 5 })
       : custom(<p className="ibg-hint" style={{ margin: 0 }}>No documents uploaded.</p>, { title: 'Documents', span: 5 }),
+    custom(<PolicyChanges p={p} />, { title: 'Changes', sub: 'Renewals, endorsements and cancellations from the insurer', span: 12 }),
   ];
 }
 

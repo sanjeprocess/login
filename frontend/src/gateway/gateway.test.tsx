@@ -336,6 +336,88 @@ describe('Insurer workspace', () => {
   });
 });
 
+describe('Policy updates (insurer portal)', () => {
+  const ACTIVE = 'A/MV/26/004498';
+  const ENDORSED = 'B/MTR/26/002210';
+
+  it('the insurer endorses a policy: change type, premium, note and PDF; the detail shows the status and the change', async () => {
+    signInAs('IU-01');
+    const { user } = renderApp(`/i/policies/${encodeURIComponent(ACTIVE)}`);
+    await screen.findByRole('heading', { name: `Policy ${ACTIVE}` }, SLOW);
+    const policy = screen.getByRole('region', { name: 'Policy' });
+    expect(within(policy).getByText('Active')).toBeInTheDocument();
+    expect(policy).toHaveTextContent('Policy issued');
+    expect(screen.getByRole('region', { name: 'Changes' })).toHaveTextContent('No changes since the policy was issued.');
+
+    await user.click(screen.getByRole('button', { name: 'Update policy' }));
+    const form = screen.getByRole('region', { name: 'Update policy' });
+    const change = within(form).getByRole('group', { name: 'Change' });
+    expect(within(change).getAllByRole('button').map((b) => b.textContent)).toEqual(['Renewal', 'Endorsement', 'Cancellation']);
+    await user.click(within(change).getByRole('button', { name: 'Endorsement' }));
+    await user.click(within(form).getByRole('button', { name: 'Save endorsement' }));
+    expect(within(form).getByText('Describe the change.')).toBeInTheDocument();
+    await type(user, /annual premium \(if it changes\)/i, '260000');
+    await type(user, /^note$/i, 'Second named driver added');
+    await user.upload(within(form).getByLabelText('Document (optional)'), new File(['%PDF'], 'endorsement.pdf', { type: 'application/pdf' }));
+    await user.click(within(form).getByRole('button', { name: 'Save endorsement' }));
+    expect(await screen.findByText('Policy endorsed', {}, SLOW)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Policy' })).getByText('Endorsed')).toBeInTheDocument(), SLOW);
+    expect(screen.getByRole('region', { name: 'Policy' })).toHaveTextContent('Dilani Wickramasinghe · Insurer portal');
+    const changes = screen.getByRole('list', { name: 'Policy changes' });
+    expect(changes).toHaveTextContent('Endorsement · Active to Endorsed');
+    expect(changes).toHaveTextContent('Second named driver added');
+    expect(within(changes).getByRole('link', { name: 'Document' })).toBeInTheDocument();
+  }, 20_000);
+
+  it('a renewal suggests the next year; the partner sees the change but has no Update policy button', async () => {
+    signInAs('IU-01');
+    const { user, ibg } = renderApp(`/i/policies/${encodeURIComponent(ACTIVE)}`);
+    await screen.findByRole('heading', { name: `Policy ${ACTIVE}` }, SLOW);
+    await user.click(screen.getByRole('button', { name: 'Update policy' }));
+    const form = screen.getByRole('region', { name: 'Update policy' });
+    await user.click(within(form).getByRole('button', { name: 'Renewal' }));
+    expect((screen.getByLabelText('New start date') as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await type(user, /^note$/i, 'Renewed for another year');
+    await user.click(within(form).getByRole('button', { name: 'Save renewal' }));
+    expect(await screen.findByText('Policy renewed', {}, SLOW)).toBeInTheDocument();
+    // The partner's view of the same policy.
+    const seen = await ibg.getPolicy('mock-login-finance-FU-01-1', ACTIVE);
+    expect(seen).toMatchObject({ policyStatus: 'Renewed', updateSource: 'Portal', history: [expect.objectContaining({ change: 'Renewal', note: 'Renewed for another year' })] });
+  }, 20_000);
+
+  it('partner policy detail: status and last update, no Update policy button', async () => {
+    signInAs('FU-01');
+    renderApp(`/p/policies/${encodeURIComponent(ACTIVE)}`);
+    await screen.findByRole('heading', { name: `Policy ${ACTIVE}` }, SLOW);
+    expect(screen.getByRole('region', { name: 'Policy' })).toHaveTextContent('Policy statusActive');
+    expect(screen.getByRole('region', { name: 'Changes' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update policy' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download policy PDF' })).toBeInTheDocument();
+  }, 20_000);
+
+  it('policy lists show the policy status and filter by it', async () => {
+    signInAs('IU-02');
+    const { user } = renderApp('/i/policies');
+    const table = await screen.findByRole('table', {}, SLOW);
+    expect(within(table).getByRole('columnheader', { name: 'Policy status' })).toBeInTheDocument();
+    expect(within(table).getByText('Endorsed')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Policy status'), 'Active');
+    expect(within(table).queryByText(ENDORSED)).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Policy status'), 'Endorsed');
+    expect(within(table).getByText(ENDORSED)).toBeInTheDocument();
+  });
+
+  it("only the policy's insurer can update it (mock API)", async () => {
+    const { ibg } = renderApp('/login');
+    const input = { change: 'Endorsement' as const, note: 'x' };
+    await expect(ibg.updatePolicy('mock-login-finance-FU-01-1', ACTIVE, input)).rejects.toThrow('Only the insurer can update its policies.');
+    await expect(ibg.updatePolicy('mock-login-insurer-IU-02-1', ACTIVE, input)).rejects.toThrow('Policy not found.');
+    await expect(ibg.updatePolicy('mock-login-insurer-IU-01-1', ACTIVE, { change: 'Renewal', note: 'x' })).rejects.toThrow('Check the highlighted fields.');
+  });
+});
+
 describe('ASIB workspace', () => {
   it('marks documents received and undoes one; the third moves the request to Awaiting policy', async () => {
     signInAs('AU-01');

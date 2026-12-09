@@ -5,9 +5,9 @@ import { useIbg } from '../api';
 import { AreaField, Banner, Blocks, B, ButtonsView, Card, Cc, ChecklistView, KvView, ListView, R, S, SegField, Table, TextField, Toolbar, UploadField, kpi, type Cell, type ListItem } from '../blocks';
 import { dateLong, dateTime, fileSize, initials, lkr, money, shortDateTime, todayIso, whole } from '../format';
 import { I } from '../theme';
-import type { GatewayRequest } from '../types';
+import { POLICY_CHANGES, type GatewayRequest, type Policy } from '../types';
 import { LoadState, useWorkspaceSession, Workspace } from '../Workspace';
-import { addOnNames, documentChecklist, partnerOf, premiumOf, useGatewayData, vehicleOf } from './shared';
+import { addOnNames, documentChecklist, partnerOf, PolicyDetail, PolicyStatusFilter, premiumOf, useGatewayData, vehicleOf } from './shared';
 
 const enc = encodeURIComponent;
 
@@ -360,17 +360,115 @@ export function InsurerUpload() {
   );
 }
 
+/**
+ * i-policy-update: renewal, endorsement or cancellation of an issued policy (portal; no workflow).
+ * Renewal needs the new dates; an endorsement may change the premium or dates; a cancellation takes a note.
+ */
+export function PolicyUpdateForm({ p, onClose }: { p: Policy; onClose: (changed: boolean) => void }) {
+  const session = useWorkspaceSession('insurer');
+  const ibg = useIbg();
+  const [change, setChange] = useState(0);
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+  const [premium, setPremium] = useState('');
+  const [note, setNote] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<Policy | null>(null);
+  const kind = POLICY_CHANGES[change];
+
+  // Renewal suggests the next year: from the day after the current end date.
+  function pick(i: number) {
+    setChange(i);
+    setErrs({});
+    if (POLICY_CHANGES[i] === 'Renewal' && !start && !end) {
+      const s = new Date(`${p.endDate}T00:00:00Z`);
+      s.setUTCDate(s.getUTCDate() + 1);
+      const e = new Date(s);
+      e.setUTCFullYear(e.getUTCFullYear() + 1);
+      e.setUTCDate(e.getUTCDate() - 1);
+      setStart(s.toISOString().slice(0, 10));
+      setEnd(e.toISOString().slice(0, 10));
+    }
+  }
+
+  async function submit() {
+    const e: Record<string, string> = {};
+    if (!note.trim()) e.note = 'Describe the change.';
+    if (kind === 'Renewal' && !start) e.startDate = 'Enter the renewed start date.';
+    if (kind === 'Renewal' && !end) e.endDate = 'Enter the renewed end date.';
+    const amount = premium.trim() ? Number(premium.replace(/,/g, '')) : undefined;
+    if (amount !== undefined && !(amount > 0)) e.premium = 'Enter a premium above zero.';
+    setErrs(e);
+    if (Object.keys(e).length) return;
+    setBusy(true);
+    try {
+      const cancel = kind === 'Cancellation';
+      const res = await ibg.updatePolicy(session.token, p.policyNo, {
+        change: kind,
+        startDate: cancel ? undefined : start || undefined,
+        endDate: cancel ? undefined : end || undefined,
+        premium: cancel ? undefined : amount,
+        note: note.trim(),
+        document: file ?? undefined,
+      });
+      setDone(res);
+    } catch (err) {
+      const ae = err as ApiError;
+      setErrs(ae.fields ?? { form: ae.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <Banner tone="ok" title={`Policy ${done.policyStatus.toLowerCase()}`} text={`${kind} saved for ${done.policyNo}. The partner and ASIB see it in the policy's changes.`} />
+        <ButtonsView items={[['Done', () => onClose(true), 'primary']]} />
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="ibg-form">
+        <SegField id="pchange" label="Change" full options={[...POLICY_CHANGES]} value={change} onChange={pick} error={errs.change} />
+        {kind !== 'Cancellation' && (
+          <>
+            <TextField id="ustart" label={kind === 'Renewal' ? 'New start date' : 'Start date (if it changes)'} type="date" value={start} onChange={setStart} error={errs.startDate} hint={`Now ${dateLong(p.startDate)}`} />
+            <TextField id="uend" label={kind === 'Renewal' ? 'New end date' : 'End date (if it changes)'} type="date" value={end} onChange={setEnd} error={errs.endDate} hint={`Now ${dateLong(p.endDate)}`} />
+            <TextField id="upremium" label="Annual premium (if it changes)" pre="LKR" inputMode="decimal" value={premium} onChange={(v) => setPremium(v.replace(/[^\d.,]/g, ''))} error={errs.premium} hint={`Now ${lkr(p.premium)}`} />
+          </>
+        )}
+        {kind === 'Cancellation' && <p className="ibg-hint full" style={{ margin: 0, fontSize: 14 }}>The policy will show as Cancelled for the partner and ASIB. It cannot be changed after that.</p>}
+        <AreaField id="unote" label="Note" full value={note} onChange={setNote} error={errs.note} ph={kind === 'Cancellation' ? 'e.g. Vehicle sold; cancelled from 15 January' : kind === 'Renewal' ? 'e.g. Renewed for 2028 at the same terms' : 'e.g. Second named driver added'} />
+        <UploadField id="udoc" label="Document (optional)" accept="application/pdf" s="PDF, max 10 MB" file={file ? { name: file.name, size: fileSize(file.size) } : null} onFile={setFile} error={errs.document} />
+      </div>
+      {errs.form && <span role="alert" className="ibg-err">{errs.form}</span>}
+      <ButtonsView items={[[busy ? 'Saving…' : `Save ${kind.toLowerCase()}`, submit, 'primary', busy], ['Cancel', () => onClose(false), undefined, busy]]} />
+    </div>
+  );
+}
+
+/** d-policy for the insurer, with "Update policy". */
+export function InsurerPolicyDetail() {
+  return <PolicyDetail role="insurer" update={(p, close) => <PolicyUpdateForm p={p} onClose={close} />} />;
+}
+
 export function InsurerPolicies() {
   const ins = useInsurerName();
   const { data, error, loading, reload } = useGatewayData('insurer', (api, t) => api.listPolicies(t));
   const statuses = ['All', 'Payment pending', 'Paid', 'Overdue'];
   const [chip, setChip] = useState(0);
+  const [policyStatus, setPolicyStatus] = useState('');
   const [range, setRange] = useState(2);
   const [q, setQ] = useState('');
   const windows = [31, 92, 366];
   const needle = q.trim().toLowerCase();
   const rows = (data ?? [])
     .filter((p) => chip === 0 || p.paymentStatus === statuses[chip])
+    .filter((p) => !policyStatus || p.policyStatus === policyStatus)
     .filter((p) => Date.now() - new Date(p.issuedAt).getTime() <= windows[range] * 86_400_000)
     .filter((p) => !needle || [p.policyNo, p.customerName, p.registrationNo].some((v) => v.toLowerCase().includes(needle)));
   return (
@@ -378,14 +476,15 @@ export function InsurerPolicies() {
       <main className="ibg-grid">
         <Card span={12} bare aria="Filters">
           <Toolbar search="Search policy no, customer or registration" query={q} onQuery={setQ} chips={statuses.map((l) => ({ l }))} chipOn={(i) => i === chip} onChip={setChip} seg={['This month', 'Quarter', 'Year']} segValue={range} onSeg={setRange} />
+          <PolicyStatusFilter value={policyStatus} onChange={setPolicyStatus} />
         </Card>
         <Card span={12} hasHead={false} aria="Policies">
           <LoadState loading={loading && !data} error={error} onRetry={reload} />
           {data && (
             <Table
               title="Policies"
-              cols={['Policy No', 'Customer', 'Vehicle', 'Partner', 'Period', ['Premium (LKR)', 'r'], 'Payment']}
-              rows={rows.map((p) => [R(p.policyNo, `/i/policies/${enc(p.policyNo)}`), p.customerName, `${p.vehicle} · ${p.registrationNo || '—'}`, partnerOf(p), `${dateLong(p.startDate)} – ${dateLong(p.endDate)}`, money(p.premium), Cc(p.paymentStatus)])}
+              cols={['Policy No', 'Customer', 'Vehicle', 'Partner', 'Period', ['Premium (LKR)', 'r'], 'Policy status', 'Payment']}
+              rows={rows.map((p) => [R(p.policyNo, `/i/policies/${enc(p.policyNo)}`), p.customerName, `${p.vehicle} · ${p.registrationNo || '—'}`, partnerOf(p), `${dateLong(p.startDate)} – ${dateLong(p.endDate)}`, money(p.premium), Cc(p.policyStatus), Cc(p.paymentStatus)])}
               minW="980px"
               foot={`Showing ${rows.length} of ${data.length} policies`}
               empty="No policies in this period."

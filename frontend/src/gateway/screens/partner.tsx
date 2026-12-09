@@ -5,7 +5,7 @@ import { dateLong, initials, money, updated, whole } from '../format';
 import { I } from '../theme';
 import type { GatewayRequest, Policy } from '../types';
 import { LoadState, useWorkspaceSession, Workspace } from '../Workspace';
-import { premiumOf, useGatewayData, vehicleOf } from './shared';
+import { PolicyStatusFilter, premiumOf, useGatewayData, vehicleOf } from './shared';
 
 const enc = encodeURIComponent;
 const DAY = 86_400_000;
@@ -162,6 +162,7 @@ function renewalRows(list: Policy[], to: (p: Policy) => string): Cell[][] {
     p.insurerName,
     dateLong(p.endDate),
     money(p.premium),
+    Cc(p.policyStatus),
     Cc(p.paymentStatus),
     B('Start renewal', '/quote'),
   ]);
@@ -170,9 +171,12 @@ function renewalRows(list: Policy[], to: (p: Policy) => string): Cell[][] {
 export function PartnerPolicies() {
   const { data, error, loading, reload } = useGatewayData('finance', (api, t) => api.listPolicies(t));
   const [seg, setSeg] = useState(1);
+  const [policyStatus, setPolicyStatus] = useState('');
   const { org } = useOrg();
   const all = data ?? [];
-  const within = (days: number) => all.filter((p) => { const left = new Date(`${p.endDate}T00:00:00Z`).getTime() - Date.now(); return left >= 0 && left <= days * DAY; });
+  const listed = all.filter((p) => !policyStatus || p.policyStatus === policyStatus);
+  // A cancelled policy is not renewed.
+  const within = (days: number) => all.filter((p) => p.policyStatus !== 'Cancelled').filter((p) => { const left = new Date(`${p.endDate}T00:00:00Z`).getTime() - Date.now(); return left >= 0 && left <= days * DAY; });
   const windows = [7, 30, 60];
   const due = within(windows[seg]);
   const to = (p: Policy) => `/p/policies/${enc(p.policyNo)}`;
@@ -187,10 +191,11 @@ export function PartnerPolicies() {
             kpi('Expiring in 60 days', String(within(60).length), 'Plan renewals early', I.shield, 'teal', 4),
           ]} />
           <Card span={12} title="Policies due for renewal" sub="Renewal quotes reuse the customer and vehicle on file" seg={['Expiring in 7 days', '30 days', '60 days']} segValue={seg} onSeg={setSeg}>
-            <Table title="Policies due for renewal" cols={['Policy No', 'Customer', 'Vehicle', 'Insurer', 'Expires', ['Premium (LKR)', 'r'], 'Payment', '']} rows={renewalRows(due, to)} minW="960px" foot={`Showing ${due.length} of ${due.length} policies`} empty="No policies expire in this window." />
+            <Table title="Policies due for renewal" cols={['Policy No', 'Customer', 'Vehicle', 'Insurer', 'Expires', ['Premium (LKR)', 'r'], 'Policy status', 'Payment', '']} rows={renewalRows(due, to)} minW="960px" foot={`Showing ${due.length} of ${due.length} policies`} empty="No policies expire in this window." />
           </Card>
           <Card span={12} title="Issued policies" sub="Every policy issued for this branch">
-            <Table title="Issued policies" cols={['Policy No', 'Customer', 'Vehicle', 'Insurer', 'Expires', ['Premium (LKR)', 'r'], 'Payment', '']} rows={renewalRows(all, to).map((r) => r.slice(0, 7).concat([B('Open', (r[0] as { to: string }).to)]))} minW="960px" empty="No policies issued yet." />
+            <PolicyStatusFilter value={policyStatus} onChange={setPolicyStatus} />
+            <Table title="Issued policies" cols={['Policy No', 'Customer', 'Vehicle', 'Insurer', 'Expires', ['Premium (LKR)', 'r'], 'Policy status', 'Payment', '']} rows={renewalRows(listed, to).map((r) => r.slice(0, 8).concat([B('Open', (r[0] as { to: string }).to)]))} minW="1040px" empty={all.length ? 'No policies with this status.' : 'No policies issued yet.'} />
           </Card>
         </main>
       )}

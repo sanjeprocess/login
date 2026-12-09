@@ -424,3 +424,7 @@
 .ibg-kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:20px}
 .ibg-kpi-row>*{grid-column:auto!important}
 .ibg-dash-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;font-size:14px;color:#5B6577}
+
+/* Policy lists: status filter under the toolbar */
+.ibg-policy-filter{display:flex;align-items:center;gap:10px;margin-top:12px}
+.ibg-policy-filter .ibg-select{height:40px;min-width:200px}

@@ -163,6 +163,35 @@ export interface GatewayRequest {
   pathway?: 'API' | 'Macro';
 }
 
+export type PolicyStatus = 'Active' | 'Renewed' | 'Endorsed' | 'Cancelled' | 'Expired';
+export const POLICY_STATUSES: PolicyStatus[] = ['Active', 'Renewed', 'Endorsed', 'Cancelled', 'Expired'];
+export type PolicyChange = 'Renewal' | 'Endorsement' | 'Cancellation';
+export const POLICY_CHANGES: PolicyChange[] = ['Renewal', 'Endorsement', 'Cancellation'];
+
+/** One change to an issued policy, newest last. */
+export interface PolicyHistoryEntry {
+  at: string;
+  by: string;
+  source: 'Portal' | 'API';
+  change: PolicyChange;
+  fromStatus: PolicyStatus;
+  toStatus: PolicyStatus;
+  startDate: string;
+  endDate: string;
+  premium: number;
+  note: string;
+  documentUrl?: string;
+}
+
+export interface PolicyUpdateInput {
+  change: PolicyChange;
+  startDate?: string;
+  endDate?: string;
+  premium?: number;
+  note: string;
+  document?: File;
+}
+
 export interface Policy {
   policyNo: string;
   requestNo: string;
@@ -187,6 +216,12 @@ export interface Policy {
   documents: StoredDocument[];
   issuedAt: string;
   issuedBy: string;
+  /** Active at issue; Renewed, Endorsed or Cancelled after an insurer update; Expired after the end date. */
+  policyStatus: PolicyStatus;
+  lastUpdatedAt: string;
+  lastUpdatedBy: string;
+  updateSource: 'Issued' | 'Portal' | 'API';
+  history: PolicyHistoryEntry[];
 }
 
 export interface ConsentState {
@@ -297,6 +332,8 @@ export interface IbgApi {
 
   listPolicies(token: string): Promise<Policy[]>;
   getPolicy(token: string, policyNo: string): Promise<Policy>;
+  /** Insurer only, own policies: renewal, endorsement or cancellation (portal). */
+  updatePolicy(token: string, policyNo: string, input: PolicyUpdateInput): Promise<Policy>;
 
   partnerDashboard(token: string, period: DashboardPeriod): Promise<PartnerDashboard>;
 

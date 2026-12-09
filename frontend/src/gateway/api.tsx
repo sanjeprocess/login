@@ -56,6 +56,16 @@ export class HttpIbgApi implements IbgApi {
 
   listPolicies: IbgApi['listPolicies'] = (t) => this.call('GET', '/policies', t);
   getPolicy: IbgApi['getPolicy'] = (t, no) => this.call('GET', `/policies/${this.e(no)}`, t);
+  updatePolicy: IbgApi['updatePolicy'] = (t, no, input) => {
+    const form = new FormData();
+    form.append('change', input.change);
+    if (input.startDate) form.append('startDate', input.startDate);
+    if (input.endDate) form.append('endDate', input.endDate);
+    if (input.premium !== undefined) form.append('premium', String(input.premium));
+    form.append('note', input.note);
+    if (input.document) form.append('document', input.document);
+    return this.call('POST', `/insurer/policies/${this.e(no)}/update`, t, { form });
+  };
 
   partnerDashboard: IbgApi['partnerDashboard'] = (t, period) => this.call('GET', `/partner/dashboard?period=${period}`, t);
 
