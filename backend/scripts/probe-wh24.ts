@@ -1074,6 +1074,7 @@ async function taskViewKeysPhase(cardId: number): Promise<void> {
 }
 
 const [mode, rawId, rawEmail, ...extraArgs] = process.argv.slice(2);
+console.warn('WARNING: npm run probe creates real WorkHub24 cards and sends a real SMS. For a read-only check use npm run probe:views (or probe:dry for the config only).');
 if (mode === 'wf02send') {
   if ((rawId !== 'finance' && rawId !== 'insurer') || !rawEmail || extraArgs.length) {
     throw new Error('Usage: npm run probe -- wf02send <finance|insurer> <registered-email>');

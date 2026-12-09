@@ -9,6 +9,20 @@ export interface Wh24RestOptions {
   fetch?: typeof fetch;
 }
 
+/**
+ * A failed WorkHub24 call: method, path, HTTP status and the start of the response body. The body and path are
+ * raw (they may hold the tenant id, mobiles or codes): mask them before printing (maskSecrets).
+ */
+export class Wh24HttpError extends Error {
+  constructor(message: string, readonly method: string, readonly path: string, readonly status: number, readonly body: string) {
+    super(message);
+    this.name = 'Wh24HttpError';
+  }
+}
+
+/** The most recent WorkHub24 call and the most recent failure: the live e2e prints them when a step fails. */
+export const wh24Trace: { method?: string; path?: string; error?: Wh24HttpError } = {};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -36,15 +50,16 @@ export class Wh24Rest {
     return encodeURIComponent(this.options.tenant);
   }
 
-  private async json(response: Response, what: string): Promise<unknown> {
+  private async json(response: Response, what: string, method = 'POST', path = '/api/auth/token'): Promise<unknown> {
     const type = response.headers.get('content-type') ?? '';
     const text = await response.text();
-    if (!response.ok) throw new Error(`WH24 ${what} failed: ${response.status}.`);
-    if (!type.toLowerCase().includes('json')) throw new Error(`WH24 ${what} returned non-JSON content.`);
+    const fail = (message: string) => (wh24Trace.error = new Wh24HttpError(message, method, path, response.status, text.slice(0, 500)));
+    if (!response.ok) throw fail(`WH24 ${what} failed: ${response.status}.`);
+    if (!type.toLowerCase().includes('json')) throw fail(`WH24 ${what} returned non-JSON content.`);
     try {
       return text ? (JSON.parse(text) as unknown) : {};
     } catch {
-      throw new Error(`WH24 ${what} returned invalid JSON.`);
+      throw fail(`WH24 ${what} returned invalid JSON.`);
     }
   }
 
@@ -64,12 +79,14 @@ export class Wh24Rest {
   }
 
   async call(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<unknown> {
+    wh24Trace.method = method;
+    wh24Trace.path = path;
     const response = await this.fetchFn(`${this.base()}${path}`, {
       method,
       headers: { authorization: `Bearer ${await this.bearer()}`, 'content-type': 'application/json', accept: 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
     });
-    return this.json(response, `${method} ${path.split('?')[0]}`);
+    return this.json(response, `${method} ${path.split('?')[0]}`, method, path);
   }
 
   private static idOf(payload: unknown, what: string): string {
