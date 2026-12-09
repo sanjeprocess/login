@@ -184,8 +184,8 @@ export class Wh24GatewayStore implements GatewayStore {
 
   constructor(private readonly rest: Wh24Rest, private readonly cfg: GatewayWh24Config, options: { ttlMs?: number; now?: () => number; taskRetryMs?: number; cardRetryMs?: number; cardSettleMs?: number; sidecarDir?: string } = {}) {
     this.taskRetryMs = options.taskRetryMs ?? 1_000;
-    this.cardRetryMs = options.cardRetryMs ?? 1_500;
-    this.cardSettleMs = options.cardSettleMs ?? 15_000;
+    this.cardRetryMs = options.cardRetryMs ?? 2_000;
+    this.cardSettleMs = options.cardSettleMs ?? 45_000;
     this.sidecar = new JsonSidecar(options.sidecarDir);
     this.clock = options.now ?? Date.now;
     const missing = placeholdersLeft(cfg);
