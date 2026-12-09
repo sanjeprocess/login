@@ -10,6 +10,21 @@ import { formatSmsMobile } from '../src/wh24/mobileFormat.js';
 
 dotenv.config({ path: '.env.local' });
 
+// Dry mode: checks config/gateway-wh24.json only (placeholders left, every key a usable string). Sends nothing.
+if (process.argv.includes('--dry')) {
+  const { checkGatewayConfig, loadGatewayWh24Config, VIEW_ENV } = await import('../src/gateway/wh24/gatewayConfig.js');
+  const raw = JSON.parse(await readFile(new URL('../config/gateway-wh24.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+  const withEnv = loadGatewayWh24Config();
+  const fromEnv = Object.entries(VIEW_ENV).filter(([view]) => (raw.views as Record<string, string>)[view] === 'TODO_FROM_REN' && withEnv.views[view as keyof typeof withEnv.views] !== 'TODO_FROM_REN').map(([view, key]) => `views.${view} (from ${key})`);
+  const check = checkGatewayConfig(withEnv);
+  console.log(`gateway-wh24.json: ${check.placeholders.length} TODO_FROM_REN left${fromEnv.length ? `, ${fromEnv.length} view(s) taken from .env.local` : ''}`);
+  for (const p of check.placeholders) console.log(`  TODO_FROM_REN  ${p}`);
+  for (const v of fromEnv) console.log(`  .env.local     ${v}`);
+  for (const i of check.invalid) console.log(`  INVALID        ${i.path}: ${i.problem}`);
+  if (!check.invalid.length) console.log('Every view, view column, task and field key is a non-empty string.');
+  process.exit(check.invalid.length ? 1 : 0);
+}
+
 interface FieldMap {
   fields: Record<string, string>;
 }
