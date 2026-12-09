@@ -14,7 +14,8 @@
     "demo": "tsx scripts/demo-server.ts",
     "e2e:legacy": "tsx scripts/e2e-wh24.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "peek": "tsx scripts/peek-request.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",

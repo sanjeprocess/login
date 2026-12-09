@@ -294,6 +294,47 @@ describe('Gateway v2 API (mock mode)', () => {
     expect((await request(app).post(`/api/insurer/requests/${no}/binding`).set(auth(partner)).send({ decision: 'approve', coverStart: '2026-12-10' })).status).toBe(403);
   });
 
+  it('rules referral (WF-01 order): referred at submit, insurer decides first, then consent goes to binding', async () => {
+    const { app, client, store } = setup();
+    const partner = await signIn(app, client, 'FU-01');
+    const submit = await request(app).post('/api/requests').set(auth(partner)).send(submitBody({ quote: { ...quote, prequal: [true, true, true, false, true] } }));
+    expect(submit.body.status).toBe('Referred');
+    const no = submit.body.requestNo;
+    // No consent code while the referral is open: WF-01 has "Awaiting Referral Decision" open, not the consent send.
+    expect((await request(app).post(`/api/requests/${no}/consent/send`).set(auth(partner))).status).toBe(409);
+    expect(store.tasks.filter((t) => t.ref === no)).toEqual([]);
+
+    const insurer = await signIn(app, client, 'IU-01');
+    expect((await request(app).get('/api/insurer/queue?type=referrals').set(auth(insurer))).body.map((r: any) => r.requestNo)).toEqual([no]);
+    const decided = await request(app).post(`/api/insurer/requests/${no}/referral-decision`).set(auth(insurer)).send({ decision: 'Approved', reason: 'Young driver accepted' });
+    expect(decided.body.status).toBe('Awaiting consent');
+
+    const sent = await request(app).post(`/api/requests/${no}/consent/send`).set(auth(partner));
+    expect(sent.status).toBe(200);
+    expect(store.tasks.at(-1)).toMatchObject({ workflow: 'WF-01', ref: no, taskName: 'Awaiting Consent Send', action: 'DONE' });
+    const ok = await request(app).post(`/api/requests/${no}/consent/verify`).set(auth(partner)).send({ code: CONSENT_CODE });
+    expect(ok.body).toMatchObject({ result: 'verified', status: 'Binding' });
+    const detail = await request(app).get(`/api/requests/${no}`).set(auth(partner));
+    expect(detail.body.timeline.map((e: any) => e.key)).toEqual(expect.arrayContaining(['referred', 'referral-decided', 'consent-verified']));
+  });
+
+  it('a referred request saved as Awaiting consent before the order change shows in Referrals; the decision restarts consent', async () => {
+    const { app, client, store } = setup();
+    const partner = await signIn(app, client, 'FU-01');
+    const no = (await request(app).post('/api/requests').set(auth(partner)).send(submitBody({ quote: { ...quote, prequal: [true, true, true, false, true] } }))).body.requestNo;
+    const old = (await store.getRequest(no))!;
+    await store.saveRequest({ ...old, status: 'Awaiting consent', timeline: old.timeline.filter((e) => e.key !== 'referred'), consent: { ...old.consent, rounds: 1, sentAt: NOW.toISOString() } });
+    expect((await request(app).post(`/api/requests/${no}/consent/send`).set(auth(partner))).status).toBe(409);
+
+    const insurer = await signIn(app, client, 'IU-01');
+    expect((await request(app).get('/api/insurer/queue?type=referrals').set(auth(insurer))).body.map((r: any) => r.requestNo)).toEqual([no]);
+    expect((await request(app).post(`/api/insurer/requests/${no}/referral-decision`).set(auth(insurer)).send({ decision: 'Approved', reason: 'Accepted' })).body.status).toBe('Awaiting consent');
+    expect((await store.getRequest(no))!.consent).toMatchObject({ rounds: 0, attemptsLeft: 3 });
+    // The first code after the decision completes "Awaiting Consent Send", so WorkHub24 sends the SMS.
+    expect((await request(app).post(`/api/requests/${no}/consent/send`).set(auth(partner))).status).toBe(200);
+    expect(store.tasks.at(-1)).toMatchObject({ ref: no, taskName: 'Awaiting Consent Send' });
+  });
+
   it.each([
     ['Approved', undefined, 'Awaiting consent', {}],
     ['Declined', undefined, 'Declined', {}]

@@ -12,8 +12,8 @@
  *   Round 3:
  *  12. Insurer updates the issued policy on the portal (Endorsement: premium, note, PDF) -> Endorsed
  *
- *  14. Referral stage: a quote the rating rules refer (2008, driver 22, 2 claims): consent -> Referred ->
- *      underwriter approves with a 15% loading -> the request continues to binding
+ *  14. Referral stage (WF-01 order): a quote the rating rules refer (2008, driver 22, 2 claims) is Referred at
+ *      submit -> underwriter approves with a 15% loading -> customer consent -> the request continues to binding
  *  15. Pricing stage: AU-01 uploads docs/pricing/Fairfirst_Motor_Pricing_2027.01.xlsx as INS-A-2027.01 (12 of 12,
  *      positive change), AU-02 approves, the version is Live and the standard INS-A COMP quote is 263,771
  *
@@ -399,19 +399,10 @@ async function main() {
       expectStatus(res, 200, 'submit');
       referredNo = res.body.requestNo;
       Object.assign(progress, { requestNo: referredNo, status: res.body.status });
-      if (res.body.status !== 'Awaiting consent') throw new Error(`status ${res.body.status}`);
-      return `${referredNo} · Awaiting consent (referral after consent)`;
-    });
-
-    await step('Referral: customer consent -> Referred', async () => {
-      expectStatus(await request(app).post(`/api/requests/${referredNo}/consent/send`).set(auth(partner)), 200, 'consent/send');
-      const code = await consentCode(referredNo);
-      if (!/^\d{6}$/.test(code)) throw new Error('no 6-digit consent code (value not shown)');
-      const res = await request(app).post(`/api/requests/${referredNo}/consent/verify`).set(auth(partner)).send({ code });
-      expectStatus(res, 200, 'consent/verify');
-      progress.status = res.body.status;
-      if (res.body.status !== 'Referred') throw new Error(`after consent: ${res.body.status}, expected Referred`);
-      return 'Awaiting OTP Verification DONE (Verified) · Referred to the underwriter';
+      if (res.body.status !== 'Referred') throw new Error(`status ${res.body.status}, expected Referred`);
+      // WF-01 opens "Awaiting Referral Decision" first: no consent code until the insurer decides.
+      expectStatus(await request(app).post(`/api/requests/${referredNo}/consent/send`).set(auth(partner)), 409, 'consent/send before the decision');
+      return `${referredNo} · Referred (consent after the decision)`;
     });
 
     await step('Referral: underwriter approves with a 15% loading', async () => {

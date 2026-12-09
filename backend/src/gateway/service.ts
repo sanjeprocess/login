@@ -258,6 +258,16 @@ export function runPricingTest(model: CompiledWorkbook, current?: CompiledWorkbo
   return { passed, failed: cases.length - passed, total: cases.length, largestChange, cases };
 }
 
+/**
+ * A referral the insurer still has to decide. Referred requests wait for it; so do requests created before
+ * the referral moved ahead of consent (still "Awaiting consent", consent not verified), because WF-01 opens
+ * "Awaiting Referral Decision" first for every referred request.
+ */
+export function awaitingReferral(r: GatewayRequest): boolean {
+  if (!r.referral || r.referral.decision) return false;
+  return r.status === 'Referred' || (r.status === 'Awaiting consent' && r.consent.result !== 'Verified');
+}
+
 export class GatewayService {
   private readonly codes = new Map<string, ConsentCode>();
   private readonly pricingExceptions: PricingException[] = [];
@@ -409,7 +419,9 @@ export class GatewayService {
           dueBy: new Date(this.now().getTime() + (insurer?.referralHours ?? 4) * 3600_000).toISOString()
         }
       : undefined;
-    const status: RequestStatus = byCustomer ? 'Referred' : 'Awaiting consent';
+    // WF-01 order: a referred request goes to the insurer's underwriter first; consent follows an approval,
+    // so the customer consents to the final premium (with any loading).
+    const status: RequestStatus = referral ? 'Referred' : 'Awaiting consent';
 
     const draft: Omit<GatewayRequest, 'requestNo'> = {
       createdAt: at,
@@ -450,11 +462,11 @@ export class GatewayService {
       ],
       documents: []
     };
-    if (byCustomer) draft.timeline.push({ key: 'referred', label: `Referred to ${quote.insurerName}'s underwriter`, at, detail: 'Customer did not agree to the quotation' });
+    if (referral) draft.timeline.push({ key: 'referred', label: `Referred to ${quote.insurerName}'s underwriter`, at, detail: referral.reasons.join('; ') });
 
     const created = await this.store.createRequest(draft);
     await this.audit(actor, 'Created quote', created.requestNo, `Motor · ${created.vehicle.make} ${created.vehicle.model} ${created.vehicle.year} · ${quote.insurerName} ${quote.planName}`);
-    if (byCustomer) await this.audit('System', 'Referred to insurer', created.requestNo, 'Customer did not agree to the quotation');
+    if (referral) await this.audit('System', 'Referred to insurer', created.requestNo, referral.reasons.join('; '));
     return { requestNo: created.requestNo, status: created.status };
   }
 
@@ -475,6 +487,9 @@ export class GatewayService {
 
   private assertOpenForConsent(request: GatewayRequest) {
     if (request.status !== 'Awaiting consent') throw new ApiError('ALREADY_SUBMITTED', 'This request is not waiting for customer consent.');
+    if (awaitingReferral(request)) {
+      throw new ApiError('ALREADY_SUBMITTED', `This request is waiting for ${request.quote.insurerName}'s referral decision. Send the consent code once they approve.`);
+    }
     if (this.now().getTime() > new Date(request.quote.validUntil).getTime()) {
       throw new ApiError('REQUEST_CLOSED', 'This quote expired at the end of its quote day. Start a new quote.');
     }
@@ -557,17 +572,11 @@ export class GatewayService {
     request.consent.verifiedAt = this.iso();
     await this.store.completeTask({ ...tasks, fields: { e_consentResult: 'Verified', e_consentRound: request.consent.rounds } });
     this.event(request, 'consent-verified', 'Customer consent verified', actor.name, `OTP to ${request.consent.maskedMobile}`);
-    const decided = request.referral?.decision;
-    if (request.referral && !decided) {
-      request.status = 'Referred';
-      this.event(request, 'referred', `Referred to ${request.quote.insurerName}'s underwriter`, 'System', request.referral.reasons.join('; '));
-    } else {
-      request.status = 'Binding';
-      await this.startBinding(request);
-    }
+    // Referrals are decided before consent (assertOpenForConsent), so a verified request goes to binding.
+    request.status = 'Binding';
+    await this.startBinding(request);
     await this.store.saveRequest(request);
     await this.audit(actor, 'Consent verified', requestNo, `OTP to ${request.consent.maskedMobile}`);
-    if (request.status === 'Referred') await this.audit('System', 'Referred to insurer', requestNo, request.referral?.reasons.join('; ') ?? '');
     return { result: 'verified' as const, status: request.status, ...this.consentResponse(request) };
   }
 
@@ -585,7 +594,7 @@ export class GatewayService {
 
   async insurerQueue(scope: Scope, type: 'referrals' | 'bindings' | 'uploads' | 'all') {
     const mine = await this.store.listRequests(scope);
-    const referrals = mine.filter((r) => r.status === 'Referred' && !r.referral?.decision);
+    const referrals = mine.filter(awaitingReferral);
     const bindings = mine.filter((r) => r.status === 'Binding' && !r.binding);
     // Only requests whose cover-note documents are all in; Documents pending stays read-only for the insurer.
     const uploads = mine.filter((r) => r.status === 'Awaiting policy' && !r.policyNo);
@@ -597,7 +606,7 @@ export class GatewayService {
 
   async referralDecision(actor: Actor, scope: Scope, requestNo: string, input: { decision: 'Approved' | 'Approved with loading' | 'Declined'; loadingPct?: number; reason: string }) {
     const request = await this.getRequest(scope, requestNo);
-    if (request.status !== 'Referred' || request.referral?.decision) throw new ApiError('ALREADY_SUBMITTED', 'This referral has already been decided.');
+    if (!awaitingReferral(request)) throw new ApiError('ALREADY_SUBMITTED', 'This referral has already been decided.');
     const loadingPct = input.decision === 'Approved with loading' ? input.loadingPct ?? 0 : undefined;
     if (input.decision === 'Approved with loading' && !(loadingPct! > 0 && loadingPct! <= 200)) {
       throw new ApiError('VALIDATION', 'Enter a loading between 1 and 200%.', { fields: { loadingPct: 'Enter a loading between 1 and 200%.' } });
@@ -631,6 +640,9 @@ export class GatewayService {
       await this.startBinding(request);
     } else {
       request.status = 'Awaiting consent';
+      // The customer consents to the decided premium: any code sent before the decision no longer counts.
+      this.codes.delete(requestNo);
+      request.consent = { ...request.consent, rounds: 0, attemptsLeft: CONSENT_ATTEMPTS, sentAt: undefined };
     }
     this.event(request, 'referral-decided', `Underwriter: ${input.decision}`, actor.name, input.reason);
     await this.store.saveRequest(request);

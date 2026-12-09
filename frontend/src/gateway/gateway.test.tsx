@@ -200,6 +200,26 @@ describe('Quick quote wizard (Partner)', () => {
     const [r] = await ibg.listRequests('mock-login-finance-FU-01-1');
     expect(r).toMatchObject({ status: 'Referred', agreement: 'No', vehicle: { usage: 'Hiring' }, createdBy: { epfNo: 'BOC-10482' }, referral: { source: 'customer', disagreement: 'Wants a lower excess' } });
   }, 30_000);
+
+  it('rules referral (WF-01 order): Referred at submit, the underwriter decides, then consent goes to binding', async () => {
+    const { ibg } = renderApp('/', { seed: false });
+    const partner = 'mock-login-finance-FU-01-1';
+    const insurer = 'mock-login-insurer-IU-01-1';
+    const res = await ibg.submit(partner, {
+      quote: { policyType: 'Individual', category: 'Motor car', make: 'Toyota', model: 'Corolla', year: 2007, value: 2_500_000, driverAge: 40, usage: 'Private', claimsLast3Years: 0, addOns: [], prequal: [true, true, true, true, true] },
+      choice: { insurerCode: 'INS-A', plan: 'COMP' },
+      customer: { name: 'Old Car Owner', nic: '198012345678', mobile: '0771234567', address: 'Colombo', email: '' },
+      vehicle: { registrationNo: 'CAA-1234', chassisNo: 'NZE121-1234567', engineNo: '1ZZ-1234567' },
+      finance: { reference: 'LF/TEST/1' },
+      agreement: 'Yes',
+    });
+    expect(res.status).toBe('Referred');
+    await expect(ibg.sendConsent(partner, res.requestNo)).rejects.toThrow(/not waiting for customer consent/);
+    expect((await ibg.insurerQueue(insurer, 'referrals')).map((r) => r.requestNo)).toContain(res.requestNo);
+    expect((await ibg.referralDecision(insurer, res.requestNo, { decision: 'Approved', reason: 'Valuation seen' })).status).toBe('Awaiting consent');
+    await ibg.sendConsent(partner, res.requestNo);
+    expect(await ibg.verifyConsent(partner, res.requestNo, MOCK_GATEWAY.consentCode)).toMatchObject({ result: 'verified', status: 'Binding' });
+  });
 });
 
 describe('Partner workspace', () => {

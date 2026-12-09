@@ -185,7 +185,8 @@ export function QuoteWizard() {
         disagreement: agreement === 'No' ? why.trim() : undefined,
       });
       setRequestNo(res.requestNo);
-      if (agreement === 'No') {
+      // Referred (customer said No, or the insurer's rules refer it): the underwriter decides before consent.
+      if (agreement === 'No' || res.status === 'Referred') {
         setFinalStatus(res.status);
         goStep(S.done);
         return;
@@ -623,7 +624,7 @@ export function QuoteWizard() {
                   <div><dt>Next status</dt><dd><Chip s={finalStatus ?? 'Binding'} /></dd></div>
                   <div>
                     <dt>What happens now</dt>
-                    <dd>{finalStatus === 'Referred' ? `${insName}'s underwriter reviews the request. You will see their answer in My requests.` : `${insName} approves binding and the gateway issues a cover note. ASIB then collects the vehicle photos, valuation report and signed proposal before the policy is issued.`}</dd>
+                    <dd>{finalStatus === 'Referred' ? `${insName}'s underwriter reviews the request. You will see their answer in My requests; if they approve, send the customer the consent code from the request.` : `${insName} approves binding and the gateway issues a cover note. ASIB then collects the vehicle photos, valuation report and signed proposal before the policy is issued.`}</dd>
                   </div>
                 </dl>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>

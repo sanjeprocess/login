@@ -267,12 +267,17 @@ export class MockIbgApi implements IbgApi {
       prequal: q.prequal, driverAge: q.driverAge, claimsLast3Years: q.claimsLast3Years,
       vehicle: { category: q.category, make: q.make, model: q.model, year: q.year, value: q.value, usage: q.usage, ...ids },
       customer, finance, quote: { ...quote, excess: this.insurers.find((i) => i.code === quote.insurerCode)?.excess[quote.plan] ?? 0 }, addOns: quote.addOns.map((a) => a.code), agreement,
-      status: byCustomer ? 'Referred' : 'Awaiting consent',
+      // WF-01 order: a referred request goes to the underwriter first; consent follows an approval.
+      status: byCustomer || quote.referral.refer ? 'Referred' : 'Awaiting consent',
       referral: byCustomer || quote.referral.refer
         ? { source: byCustomer ? 'customer' : 'rules', reasons: byCustomer ? ['Customer did not agree to the quotation'] : quote.referral.reasons, disagreement, referredAt: iso, dueBy: new Date(at.getTime() + 4 * 3600_000).toISOString() }
         : undefined,
       consent: { maskedMobile: `+94 ${digits.slice(0, 2)} ••• ${digits.slice(-4)}`, rounds: 0, attemptsLeft: 3 },
-      timeline: [{ key: 'created', label: 'Quote created', at: iso, by: u.name, ...(u.epfNo ? { detail: `EPF ${u.epfNo}` } : {}) }, { key: 'selected', label: 'Plan selected', at: iso, detail: `${quote.insurerName} · ${quote.planName}` }],
+      timeline: [
+        { key: 'created', label: 'Quote created', at: iso, by: u.name, ...(u.epfNo ? { detail: `EPF ${u.epfNo}` } : {}) },
+        { key: 'selected', label: 'Plan selected', at: iso, detail: `${quote.insurerName} · ${quote.planName}` },
+        ...(byCustomer || quote.referral.refer ? [{ key: 'referred', label: `Referred to ${quote.insurerName}'s underwriter`, at: iso, detail: byCustomer ? 'Customer did not agree to the quotation' : quote.referral.reasons.join('; ') }] : []),
+      ],
       documents: [],
     };
     this.requests.unshift(req);
@@ -343,8 +348,8 @@ export class MockIbgApi implements IbgApi {
       r.consent.result = 'Verified';
       r.consent.verifiedAt = at;
       r.timeline.push({ key: 'consent-verified', label: 'Customer consent verified', at, by: u.name, detail: `OTP to ${r.consent.maskedMobile}` });
-      r.status = r.referral && !r.referral.decision ? 'Referred' : 'Binding';
-      if (r.status === 'Referred') r.timeline.push({ key: 'referred', label: `Referred to ${r.quote.insurerName}'s underwriter`, at, detail: r.referral!.reasons.join('; ') });
+      // Referrals are decided before consent, so a verified request goes to binding.
+      r.status = 'Binding';
       this.audit(u, 'Consent verified', no, `OTP to ${r.consent.maskedMobile}`);
       return this.wait({ result: 'verified' as const, status: r.status, ...this.consentState(r) });
     } catch (e) {
@@ -375,6 +380,11 @@ export class MockIbgApi implements IbgApi {
       const revisedPremium = pct ? r2(r.quote.final * (1 + pct / 100)) : undefined;
       r.referral = { ...r.referral!, decision: input.decision, loadingPct: pct, revisedPremium, reason: input.reason, decidedBy: u.name, decidedAt: new Date().toISOString() };
       r.status = input.decision === 'Declined' ? 'Declined' : r.consent.result === 'Verified' ? 'Binding' : 'Awaiting consent';
+      if (r.status === 'Awaiting consent') {
+        // The customer consents to the decided premium: a code sent before the decision no longer counts.
+        this.codes.delete(no);
+        r.consent = { ...r.consent, rounds: 0, attemptsLeft: 3, sentAt: undefined };
+      }
       r.timeline.push({ key: 'referral-decided', label: `Underwriter: ${input.decision}`, at: new Date().toISOString(), by: u.name, detail: input.reason });
       this.audit(u, 'Referral decision', no, input.decision);
       return this.wait({ status: r.status, revisedPremium });
