@@ -51,6 +51,11 @@ if (live) {
     for (const path of left) console.error(`  TODO_FROM_REN  ${path}`);
     process.exit(2);
   }
+  // Real SMS go to the customer mobile: only the number in backend/.env.local, never a default.
+  if (!process.env.E2E_CUSTOMER_MOBILE?.trim()) {
+    console.error('GATEWAY_MODE=wh24: set E2E_CUSTOMER_MOBILE in backend/.env.local (the only number the live run may send SMS to). Nothing was sent.');
+    process.exit(2);
+  }
   if (!process.argv.includes('--live')) {
     console.error('GATEWAY_MODE=wh24 writes to WorkHub24. Re-run with --live to confirm. Nothing was sent.');
     process.exit(2);
@@ -74,6 +79,8 @@ const INSURER = process.env.E2E_INSURER ?? 'IU-01';
 const INSURER_CODE = process.env.E2E_INSURER_CODE ?? 'INS-A';
 const ASIB_DOCS = process.env.E2E_ASIB_DOCS ?? 'AU-01';
 const MANAGER = process.env.E2E_MANAGER ?? 'FU-03';
+/** Live: only E2E_CUSTOMER_MOBILE (checked above). Mock: a test number; nothing is sent. */
+const CUSTOMER_MOBILE = process.env.E2E_CUSTOMER_MOBILE?.trim() || (live ? '' : '0770000099');
 const PRICING_UPLOADER = process.env.E2E_ASIB_UPLOADER ?? 'AU-01';
 const PRICING_APPROVER = process.env.E2E_ASIB_APPROVER ?? 'AU-02';
 const PRICING_VERSION = process.env.E2E_PRICING_VERSION ?? 'INS-A-2027.01';
@@ -245,7 +252,7 @@ async function main() {
       const res = await request(app).post('/api/requests').set(auth(partner)).send({
         quote,
         choice: { insurerCode: INSURER_CODE, plan: 'COMP' },
-        customer: { name: 'E2E Test Customer', nic: '199012345678', mobile: process.env.E2E_CUSTOMER_MOBILE ?? '0770000099', address: 'Test address, Colombo' },
+        customer: { name: 'E2E Test Customer', nic: '199012345678', mobile: CUSTOMER_MOBILE, address: 'Test address, Colombo' },
         vehicle: { registrationNo: 'E2E-0001', chassisNo: `E2E-${Date.now()}`, engineNo: 'E2E-ENG-1' },
         finance: { reference: 'E2E/REF/1' },
         agreement: 'Yes'
@@ -384,7 +391,7 @@ async function main() {
       const res = await request(app).post('/api/requests').set(auth(partner)).send({
         quote: referQuote,
         choice: { insurerCode: INSURER_CODE, plan: 'COMP' },
-        customer: { name: 'E2E Referral Customer', nic: '199112345678', mobile: process.env.E2E_CUSTOMER_MOBILE ?? '0770000099', address: 'Test address, Colombo' },
+        customer: { name: 'E2E Referral Customer', nic: '199112345678', mobile: CUSTOMER_MOBILE, address: 'Test address, Colombo' },
         vehicle: { registrationNo: 'E2E-0002', chassisNo: `E2E-R-${Date.now()}`, engineNo: 'E2E-ENG-2' },
         finance: { reference: 'E2E/REF/2' },
         agreement: 'Yes'
