@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { checkGatewayConfig, loadGatewayWh24Config, placeholdersLeft, TODO, type GatewayWh24Config } from '../src/gateway/wh24/gatewayConfig.js';
 import { Wh24Rest } from '../src/gateway/wh24/rest.js';
-import { cardIdOf, utcDateTime, Wh24GatewayStore } from '../src/gateway/wh24/wh24Store.js';
+import { cardIdOf, sameCardValue, utcDateTime, Wh24GatewayStore } from '../src/gateway/wh24/wh24Store.js';
 import type { GatewayRequest } from '../src/gateway/types.js';
 
 /** Columns of the system Tasks History view: their real names, as WorkHub24 returns them. */
@@ -353,7 +353,7 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
   });
 
   it('drops the cached view after the backend writes to that workflow or datastore', async () => {
-    const { fn, calls } = fakeFetch((c) => (c.method === 'GET' ? { body: c.url.includes('requests') ? [requestRow(sample())] : [] } : { body: { id: 5 } }));
+    const { fn, calls } = fakeFetch((c) => (c.method === 'GET' ? { body: c.url.includes('/cards/') ? {} : c.url.includes('requests') ? [requestRow(sample())] : [] } : { body: { id: 5 } }));
     const store = new Wh24GatewayStore(rest(fn), filledConfig());
     await store.listRequests({ kind: 'asib' });
     await store.listAudit();
@@ -483,7 +483,7 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     });
     const { fn, calls } = fakeFetch(() => ({ body: {} }));
     await new Wh24GatewayStore(rest(fn), filledConfig()).saveRequest(r);
-    const card = calls.find((c) => c.url.includes('WF-01/cards/1234'))!.body;
+    const card = calls.find((c) => c.method === 'PUT' && c.url.includes('WF-01/cards/1234'))!.body;
     expect(card).toMatchObject({
       'id:fields.WF-01.status': 'Documents pending', 'id:fields.WF-01.a_createdByEpf': 'BOC-10482',
       'id:fields.WF-01.g_coverNoteNo': 'CN-IBG-2026-01234', 'id:fields.WF-01.g_docPhotos': 'Received', 'id:fields.WF-01.g_docValuation': 'Pending', 'id:fields.WF-01.g_docsUpdatedBy': 'Shehani Wickramasinghe'
@@ -737,5 +737,31 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     const always = fakeFetch((c) => (c.method === 'PUT' && c.url.includes('/cards/') ? { type: 'text/html', body: '<html></html>' } : { body: { id: c.url.includes('datatables') ? 78 : 1234 } }));
     await expect(new Wh24GatewayStore(rest(always.fn), filledConfig(), { cardRetryMs: 0, cardSettleMs: 5_000, now: () => (t += 1_000) }).createRequest(sample()))
       .rejects.toThrow('returned non-JSON content');
+  });
+
+  it('saveRequest writes only the card fields that changed (read-only fields at the current step are left alone)', async () => {
+    const r = sample({ cardId: '1234', requestRecordId: '400', status: 'Binding' });
+    const cfg = filledConfig();
+    // What WF-01 already holds: everything the backend would write, status set by WF-01 itself.
+    const current = Object.fromEntries(Object.entries((new Wh24GatewayStore(rest(fakeFetch(() => ({ body: {} })).fn), cfg) as unknown as { wf01Fields: (x: unknown) => Record<string, unknown> }).wf01Fields(r)));
+    current['id:fields.WF-01.d_premium'] = '240565.0';
+    let card: Record<string, unknown> = { ...current };
+    const { fn, calls } = fakeFetch((c) => (c.method === 'GET' && c.url.includes('/cards/1234') ? { body: card } : { body: {} }));
+    const store = new Wh24GatewayStore(rest(fn), cfg);
+    await store.saveRequest(r);
+    expect(calls.some((c) => c.method === 'PUT' && c.url.includes('/cards/'))).toBe(false);
+    expect(calls.some((c) => c.method === 'PUT' && c.url.includes('ds_request/records/400'))).toBe(true);
+
+    card = { ...current, 'id:fields.WF-01.status': 'Awaiting consent' };
+    await store.saveRequest(r);
+    expect(calls.filter((c) => c.method === 'PUT' && c.url.includes('/cards/')).at(-1)!.body).toEqual({ 'id:fields.WF-01.status': 'Binding' });
+  });
+
+  it('compares card values: empty, numbers and zone-less datetimes', () => {
+    expect(sameCardValue(null, '')).toBe(true);
+    expect(sameCardValue('240565.0', 240_565)).toBe(true);
+    expect(sameCardValue('2026-12-09T03:28:42.773000', '2026-12-09T03:28:42.773Z')).toBe(true);
+    expect(sameCardValue('Awaiting consent', 'Binding')).toBe(false);
+    expect(sameCardValue(null, 'x')).toBe(false);
   });
 });

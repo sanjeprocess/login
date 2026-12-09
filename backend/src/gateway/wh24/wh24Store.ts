@@ -78,6 +78,14 @@ export function utcDateTime(v: string): string {
   const parsed = new Date(`${v.replace(/(\.\d{3})\d+$/, '$1')}Z`);
   return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : v;
 }
+/** Card value vs what the backend would write: empty is empty, numbers by value, datetimes as UTC. */
+export function sameCardValue(current: unknown, next: unknown): boolean {
+  const empty = (v: unknown) => v === null || v === undefined || v === '';
+  if (empty(current) && empty(next)) return true;
+  if (empty(current) || empty(next)) return false;
+  if (typeof next === 'number' || typeof current === 'number') return Number(current) === Number(next);
+  return utcDateTime(String(current)) === utcDateTime(String(next));
+}
 const str = (v: unknown) => (v === null || v === undefined || v === '' ? undefined : utcDateTime(String(v)));
 const yes = (v: unknown) => v === true || /^(yes|true|1)$/i.test(String(v ?? ''));
 const number = (v: unknown, fallback = 0) => {
@@ -374,6 +382,18 @@ export class Wh24GatewayStore implements GatewayStore {
         await sleep(Math.max(0, Math.min(this.cardRetryMs, deadline - this.clock())));
       }
     }
+  }
+
+  /**
+   * Saves only the card fields whose value differs from the card. WorkHub24 rejects a whole card update when it
+   * touches a field that is read-only at the card's current step (seen live: the full save after consent, with the
+   * card at "Binding Approval", was rejected; WF-01 had already set the status itself).
+   */
+  private async updateCardChanges(workflowId: string, cardId: string, fields: Record<string, unknown>) {
+    const card = await this.rest.getCard(workflowId, cardId);
+    const changed = Object.fromEntries(Object.entries(fields).filter(([key, value]) => !sameCardValue(card[key], value)));
+    if (!Object.keys(changed).length) return;
+    await this.updateCardSettling(workflowId, cardId, changed);
   }
 
   private quoteFromRow(row: Record<string, unknown>, stored?: Partial<QuoteBreakdown>): QuoteBreakdown {
@@ -698,7 +718,7 @@ export class Wh24GatewayStore implements GatewayStore {
     if (!request.cardId) throw new Error(`Request ${request.requestNo} has no WF-01 card id.`);
     if (!request.requestRecordId) throw new Error(`Request ${request.requestNo} has no ds_request record id.`);
     try {
-      await this.updateCardSettling(this.cfg.workflows['WF-01'], request.cardId, this.wf01Fields(request));
+      await this.updateCardChanges(this.cfg.workflows['WF-01'], request.cardId, this.wf01Fields(request));
       await this.rest.updateRecord(this.cfg.datastores.ds_request, request.requestRecordId, this.requestFields(request));
       if (request.quoteRecordId) await this.rest.updateRecord(this.cfg.datastores.ds_quote, request.quoteRecordId, this.quoteFields(request));
     } finally {
