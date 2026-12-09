@@ -793,4 +793,22 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     warn.mockRestore();
     expect(closed.calls.some((c) => c.method === 'PUT' && c.url.includes('ds_request/records/400'))).toBe(true);
   });
+
+  it('writes the customer mobile to WF-01 in the SMS format (like the sign-in SMS)', async () => {
+    const { fn, calls } = fakeFetch((c) => ({ body: { id: c.url.includes('datatables') ? 78 : 1234 } }));
+    await new Wh24GatewayStore(rest(fn), filledConfig()).createRequest(sample({ customer: { ...sample().customer, mobile: '077 456 7123' } }));
+    expect(calls[0]!.body['id:fields.WF-01.b_customerMobile']).toBe('94774567123');
+  });
+
+  it('a policy read prefers the backend copy over an older short policyJson left in the row (endorsement history)', async () => {
+    const cfg = filledConfig();
+    const p = cfg.fields.ds_policy;
+    const store = new Wh24GatewayStore(rest(fakeFetch(() => ({ body: {} })).fn), cfg);
+    const history = [{ at: '2026-12-09T05:00:00.000Z', by: 'Dilani', source: 'Portal', change: 'Endorsement', fromStatus: 'Active', toStatus: 'Endorsed', startDate: '2026-12-10', endDate: '2027-12-09', premium: 250_000, note: 'Named driver' }];
+    store.sidecar.put('policy', 'P1', JSON.stringify({ paymentDue: '2027-01-10', issuedAt: 'x', issuedBy: 'y', history }));
+    const row = { [p.policyNo]: 'P1', [p.requestNo]: 'IBG-2026-01234', [p.policyStatus]: 'Endorsed', [p.policyJson]: JSON.stringify({ paymentDue: '2027-01-10', issuedAt: 'x', issuedBy: 'y' }), [cfg.viewColumns.recordId]: '88' };
+    const reader = new Wh24GatewayStore(rest(fakeFetch((c) => ({ body: c.url.includes('views.policies') ? [row] : [] })).fn), cfg);
+    (reader as unknown as { sidecar: unknown }).sidecar = store.sidecar;
+    expect((await reader.getPolicy('P1'))!.history).toEqual(history);
+  });
 });

@@ -7,6 +7,7 @@ import type { QuoteBreakdown } from '../insurers/adapter.js';
 import { mapFields, mapOptionalFields, placeholdersLeft, type GatewayWh24Config } from './gatewayConfig.js';
 import { ViewRepository } from './repository.js';
 import { JsonSidecar } from './jsonSidecar.js';
+import { formatSmsMobile } from '../../wh24/mobileFormat.js';
 import { Wh24HttpError, type Wh24Rest } from './rest.js';
 import { openTaskRows } from '../../wh24/httpClient.js';
 
@@ -85,6 +86,14 @@ export function sameCardValue(current: unknown, next: unknown): boolean {
   if (empty(current) || empty(next)) return false;
   if (typeof next === 'number' || typeof current === 'number') return Number(current) === Number(next);
   return utcDateTime(String(current)) === utcDateTime(String(next));
+}
+/** The customer mobile as WorkHub24 sends SMS to it; left as typed if it is not a Sri Lankan mobile. */
+function smsMobile(mobile: string): string {
+  try {
+    return formatSmsMobile(mobile);
+  } catch {
+    return mobile;
+  }
 }
 const str = (v: unknown) => (v === null || v === undefined || v === '' ? undefined : utcDateTime(String(v)));
 const yes = (v: unknown) => v === true || /^(yes|true|1)$/i.test(String(v ?? ''));
@@ -200,22 +209,21 @@ export class Wh24GatewayStore implements GatewayStore {
    * WorkHub24 rejects the whole write otherwise. Readers rebuild from the mapped columns and, for one request,
    * from the WF-01 card, which keeps the full JSON.
    */
-  /** A record's JSON: the WorkHub24 field when it parses, else the backend's copy, else {} (mapped columns only). */
+  /**
+   * A record's JSON: the backend's copy first (always the latest: a WorkHub24 field keeps an older short JSON once
+   * the record outgrows it, seen live on a policy after an endorsement), else the WorkHub24 field, else {}.
+   */
   private storedJson<T>(raw: unknown, kind: 'request' | 'policy' | 'version', key: string | undefined, label: string): T {
-    try {
-      return parseJson<T>(raw, label);
-    } catch {
-      const kept = this.sidecar.get(kind, key);
-      if (kept) {
-        try {
-          return parseJson<T>(kept, label);
-        } catch {
-          // fall through
-        }
+    for (const candidate of [this.sidecar.get(kind, key), raw]) {
+      if (candidate === undefined || candidate === null || candidate === '') continue;
+      try {
+        return parseJson<T>(candidate, label);
+      } catch {
+        // try the next one
       }
-      console.warn(`WorkHub24 ${label} is unavailable; rebuilding from mapped fields.`);
-      return {} as T;
     }
+    console.warn(`WorkHub24 ${label} is unavailable; rebuilding from mapped fields.`);
+    return {} as T;
   }
 
   /** Keeps the full JSON in the sidecar, and returns it for the WorkHub24 field only when it fits. */
@@ -253,7 +261,8 @@ export class Wh24GatewayStore implements GatewayStore {
       a_policyType: r.policyType,
       b_customerName: r.customer.name,
       b_customerNic: r.customer.nic,
-      b_customerMobile: r.customer.mobile,
+      // The SMS gateway needs the same format as the sign-in SMS (SMS_MOBILE_FORMAT, default 94XXXXXXXXX).
+      b_customerMobile: smsMobile(r.customer.mobile),
       b_customerEmail: r.customer.email ?? '',
       b_customerAddress: r.customer.address,
       c_vehicleCategory: r.vehicle.category,
