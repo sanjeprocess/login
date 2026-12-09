@@ -10,7 +10,8 @@ const signIn = async (user: Awaited<ReturnType<typeof start>>['user']) => {
   await screen.findByRole('heading', { name: /start a cover request/i }, { timeout: 3000 });
 };
 
-describe('Start Request (Screen 1)', () => {
+// These tests drive the whole Screen 1 form; under a full-suite load they need more than vitest's 5 s default.
+describe('Start Request (Screen 1)', { timeout: 15_000 }, () => {
   it('redirects to /login with next=/start when there is no finance session', async () => {
     start();
     await screen.findByRole('heading', { name: /^sign in$/i });
