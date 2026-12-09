@@ -719,4 +719,23 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     expect(listed).toMatchObject({ prequal: [true, true, false, true, true], consent: { rounds: 2, attemptsLeft: 1 }, createdAt: '2026-12-08T04:00:00.000Z' });
     warn.mockRestore();
   });
+
+  it('retries the first update of a just-created WF-01 card that WorkHub24 rejects while the workflow settles', async () => {
+    let cardPuts = 0;
+    const { fn, calls } = fakeFetch((c) => {
+      if (c.method === 'PUT' && c.url.includes('/cards/1234') && ++cardPuts < 3) return { type: 'text/html', body: '<!DOCTYPE html><html></html>' };
+      return { body: { id: c.url.includes('datatables') ? 78 : 1234 } };
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const created = await new Wh24GatewayStore(rest(fn), filledConfig(), { cardRetryMs: 1 }).createRequest(sample());
+    warn.mockRestore();
+    expect(created.requestNo).toBe('IBG-2026-01234');
+    expect(calls.filter((c) => c.method === 'PUT' && c.url.includes('/cards/1234'))).toHaveLength(3);
+
+    // Still rejected after cardSettleMs: the error comes through.
+    let t = 0;
+    const always = fakeFetch((c) => (c.method === 'PUT' && c.url.includes('/cards/') ? { type: 'text/html', body: '<html></html>' } : { body: { id: c.url.includes('datatables') ? 78 : 1234 } }));
+    await expect(new Wh24GatewayStore(rest(always.fn), filledConfig(), { cardRetryMs: 0, cardSettleMs: 5_000, now: () => (t += 1_000) }).createRequest(sample()))
+      .rejects.toThrow('returned non-JSON content');
+  });
 });

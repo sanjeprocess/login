@@ -7,7 +7,7 @@ import type { QuoteBreakdown } from '../insurers/adapter.js';
 import { mapFields, mapOptionalFields, placeholdersLeft, type GatewayWh24Config } from './gatewayConfig.js';
 import { ViewRepository } from './repository.js';
 import { JsonSidecar } from './jsonSidecar.js';
-import type { Wh24Rest } from './rest.js';
+import { Wh24HttpError, type Wh24Rest } from './rest.js';
 import { openTaskRows } from '../../wh24/httpClient.js';
 
 
@@ -168,12 +168,16 @@ export class Wh24GatewayStore implements GatewayStore {
   readonly views: ViewRepository;
 
   private readonly taskRetryMs: number;
+  private readonly cardRetryMs: number;
+  private readonly cardSettleMs: number;
   private readonly clock: () => number;
   /** Full JSON of each record (WorkHub24 text fields are too short for it). */
   readonly sidecar: JsonSidecar;
 
-  constructor(private readonly rest: Wh24Rest, private readonly cfg: GatewayWh24Config, options: { ttlMs?: number; now?: () => number; taskRetryMs?: number; sidecarDir?: string } = {}) {
+  constructor(private readonly rest: Wh24Rest, private readonly cfg: GatewayWh24Config, options: { ttlMs?: number; now?: () => number; taskRetryMs?: number; cardRetryMs?: number; cardSettleMs?: number; sidecarDir?: string } = {}) {
     this.taskRetryMs = options.taskRetryMs ?? 1_000;
+    this.cardRetryMs = options.cardRetryMs ?? 1_500;
+    this.cardSettleMs = options.cardSettleMs ?? 15_000;
     this.sidecar = new JsonSidecar(options.sidecarDir);
     this.clock = options.now ?? Date.now;
     const missing = placeholdersLeft(cfg);
@@ -346,10 +350,29 @@ export class Wh24GatewayStore implements GatewayStore {
       created.requestRecordId = await this.rest.createRecord(this.cfg.datastores.ds_request, this.requestFields(created));
       created.quoteRecordId = await this.rest.createRecord(this.cfg.datastores.ds_quote, this.quoteFields(created));
       await this.rest.updateRecord(this.cfg.datastores.ds_request, created.requestRecordId, this.requestFields(created));
-      await this.rest.updateCard(this.cfg.workflows['WF-01'], cardId, { title: requestNo, ...this.wf01Fields(created) });
+      await this.updateCardSettling(this.cfg.workflows['WF-01'], cardId, { title: requestNo, ...this.wf01Fields(created) });
       return created;
     } finally {
       this.views.invalidate('ds_request', 'ds_quote');
+    }
+  }
+
+  /**
+   * A card update while the workflow is still running automatic steps (just after the card is created or a task
+   * is completed) is rejected (HTML page, HTTP 200); the same body is accepted moments later (seen live on WF-01
+   * card 36). Every card update retries a rejected write for up to cardSettleMs.
+   */
+  private async updateCardSettling(workflowId: string, cardId: string, fields: Record<string, unknown>) {
+    const deadline = this.clock() + this.cardSettleMs;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.rest.updateCard(workflowId, cardId, fields);
+        if (attempt > 1) console.warn(`WorkHub24 accepted the new card update on attempt ${attempt}.`);
+        return;
+      } catch (error) {
+        if (!(error instanceof Wh24HttpError) || this.clock() >= deadline) throw error;
+        await sleep(Math.max(0, Math.min(this.cardRetryMs, deadline - this.clock())));
+      }
     }
   }
 
@@ -675,7 +698,7 @@ export class Wh24GatewayStore implements GatewayStore {
     if (!request.cardId) throw new Error(`Request ${request.requestNo} has no WF-01 card id.`);
     if (!request.requestRecordId) throw new Error(`Request ${request.requestNo} has no ds_request record id.`);
     try {
-      await this.rest.updateCard(this.cfg.workflows['WF-01'], request.cardId, this.wf01Fields(request));
+      await this.updateCardSettling(this.cfg.workflows['WF-01'], request.cardId, this.wf01Fields(request));
       await this.rest.updateRecord(this.cfg.datastores.ds_request, request.requestRecordId, this.requestFields(request));
       if (request.quoteRecordId) await this.rest.updateRecord(this.cfg.datastores.ds_quote, request.quoteRecordId, this.quoteFields(request));
     } finally {
@@ -687,7 +710,7 @@ export class Wh24GatewayStore implements GatewayStore {
     if (!request.cardId) throw new Error(`Request ${request.requestNo} has no WF-01 card id.`);
     if (!request.requestRecordId) throw new Error(`Request ${request.requestNo} has no ds_request record id.`);
     try {
-      await this.rest.updateCard(this.cfg.workflows['WF-01'], request.cardId, mapFields(this.cfg.fields['WF-01'], { e_consentCode: code, e_consentRound: request.consent.rounds }));
+      await this.updateCardSettling(this.cfg.workflows['WF-01'], request.cardId, mapFields(this.cfg.fields['WF-01'], { e_consentCode: code, e_consentRound: request.consent.rounds }));
       await this.rest.updateRecord(this.cfg.datastores.ds_request, request.requestRecordId, this.requestFields(request));
     } finally {
       this.views.invalidate('ds_request');
@@ -757,7 +780,7 @@ export class Wh24GatewayStore implements GatewayStore {
     const cardId = await this.cardFor(task);
     try {
       if (Object.keys(task.fields).length) {
-        await this.rest.updateCard(workflowId, cardId, mapFields(this.cfg.fields[task.workflow], task.fields));
+        await this.updateCardSettling(workflowId, cardId, mapFields(this.cfg.fields[task.workflow], task.fields));
       }
       // The task-history view keeps its Card_id / Task_Name / Workflow_Id placeholders; never cached.
       let taskId = await this.rest.openTaskId(this.cfg.views.taskHistory, workflowId, cardId, task.taskName);
@@ -971,7 +994,7 @@ export class Wh24GatewayStore implements GatewayStore {
   async savePricingVersion(version: PricingVersion) {
     try {
       if (version.recordId) await this.rest.updateRecord(this.cfg.datastores.ds_pricing_version, version.recordId, this.versionRecordFields(version));
-      if (version.cardId) await this.rest.updateCard(this.cfg.workflows['WF-04'], version.cardId, this.versionCardFields(version));
+      if (version.cardId) await this.updateCardSettling(this.cfg.workflows['WF-04'], version.cardId, this.versionCardFields(version));
     } finally {
       this.views.invalidate('ds_pricing_version');
     }
