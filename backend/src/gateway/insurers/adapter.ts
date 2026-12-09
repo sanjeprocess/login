@@ -57,9 +57,24 @@ export interface BindResult {
   reference?: string;
 }
 
+/** A policy change reported by an insurer's API (renewal, endorsement or cancellation). */
+export interface InsurerPolicyUpdate {
+  change: 'Renewal' | 'Endorsement' | 'Cancellation';
+  startDate?: string;
+  endDate?: string;
+  premium?: number;
+  note: string;
+  documentUrl?: string;
+}
+
 export interface InsurerAdapter {
   price(input: RatingInput): Promise<QuoteBreakdown>;
   bind(request: BindRequest): Promise<BindResult>;
+  /**
+   * API insurers: the latest change to an issued policy from the insurer's API (null = no change).
+   * Not built yet. Portal insurers update policies on the gateway's "Update policy" screen instead.
+   */
+  updatePolicy(policyNo: string): Promise<InsurerPolicyUpdate | null>;
 }
 
 export type { AddOnCode, PlanCode };

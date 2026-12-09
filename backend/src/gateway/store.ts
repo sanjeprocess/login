@@ -19,7 +19,7 @@ export interface StoredQuote {
 }
 
 /** Insurer settings ASIB edits (ds_insurer). */
-export type InsurerSettingsPatch = Partial<Pick<InsurerConfig, 'name' | 'active' | 'pricingMethod' | 'bindingMethod' | 'contactEmail' | 'quoteApiUrl' | 'acceptReferrals' | 'referralHours'>>;
+export type InsurerSettingsPatch = Partial<Pick<InsurerConfig, 'name' | 'active' | 'pricingMethod' | 'bindingMethod' | 'contactEmail' | 'quoteApiUrl' | 'acceptReferrals' | 'referralHours' | 'partnerCommissionPct'>>;
 
 export type GatewayWorkflow = 'WF-01' | 'WF-03' | 'WF-04';
 /** Every gateway task is completed with DONE; Input tasks carry their result in a card field (e.g. f_bindingResult). */
@@ -35,6 +35,11 @@ export interface TaskCompletion {
   /** The signed-in user's name (WorkHub24 "comment"). */
   comment: string;
   fields: Record<string, unknown>;
+  /**
+   * How long WorkHub24 may take to open the task, in ms (the store retries until then). Used for WF-01
+   * "Awaiting Referral Decision", which opens just after the WF-03 sub-workflow ends.
+   */
+  waitMs?: number;
 }
 
 /**
@@ -58,6 +63,8 @@ export interface GatewayStore {
   completeTask(task: TaskCompletion): Promise<void>;
 
   createPolicy(policy: Policy): Promise<void>;
+  /** Writes an updated policy (renewal, endorsement, cancellation) to its ds_policy row. */
+  savePolicy(policy: Policy): Promise<void>;
   getPolicy(policyNo: string): Promise<Policy | null>;
   listPolicies(scope: Scope, filter?: RowFilter): Promise<Policy[]>;
 
@@ -86,6 +93,18 @@ interface MemoryState {
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+/** Status, last update and history for a policy stored before policy updates existed. */
+export function withPolicyDefaults(p: Partial<Policy> & Pick<Policy, 'policyNo'>): Policy {
+  return {
+    ...p,
+    policyStatus: p.policyStatus ?? 'Active',
+    lastUpdatedAt: p.lastUpdatedAt ?? p.issuedAt ?? '',
+    lastUpdatedBy: p.lastUpdatedBy ?? p.issuedBy ?? '',
+    updateSource: p.updateSource ?? 'Issued',
+    history: Array.isArray(p.history) ? p.history : []
+  } as Policy;
+}
+
 /** Mock mode. Pass a file to keep records across restarts (backend/data/, gitignored). */
 export class MemoryGatewayStore implements GatewayStore {
   readonly mode = 'mock' as const;
@@ -98,6 +117,8 @@ export class MemoryGatewayStore implements GatewayStore {
         this.state = { ...this.state, ...(JSON.parse(readFileSync(file, 'utf8')) as Partial<MemoryState>) };
         // Requests saved before round 2 have usage "Business": read as Hiring.
         for (const r of this.state.requests) r.vehicle.usage = normalizeUsage(r.vehicle.usage) ?? 'Private';
+        // Policies saved before round 3 have no status or history.
+        this.state.policies = this.state.policies.map(withPolicyDefaults);
       } catch {
         console.warn('Gateway mock store file could not be read; starting empty.');
       }
@@ -160,6 +181,13 @@ export class MemoryGatewayStore implements GatewayStore {
 
   async createPolicy(policy: Policy) {
     this.state.policies.unshift(clone(policy));
+    this.persist();
+  }
+
+  async savePolicy(policy: Policy) {
+    const i = this.state.policies.findIndex((p) => p.policyNo === policy.policyNo);
+    if (i < 0) throw new Error(`Unknown policy ${policy.policyNo}.`);
+    this.state.policies[i] = clone(policy);
     this.persist();
   }
 

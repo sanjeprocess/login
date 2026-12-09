@@ -25,6 +25,9 @@ import type {
   FinanceDetails,
   GatewayRequest,
   Policy,
+  PolicyChange,
+  PolicyHistoryEntry,
+  PolicyStatus,
   PricingTestCase,
   PricingVersion,
   QuoteRequestInput,
@@ -75,6 +78,9 @@ export interface FinanceUserRow {
   active: boolean;
 }
 
+export const REFERRAL_TASK = 'Awaiting Referral Decision';
+/** WF-01 opens "Awaiting Referral Decision" just after the WF-03 sub-workflow ends. */
+export const REFERRAL_TASK_WAIT_MS = 8_000;
 export const BINDING_TASK = 'Binding Approval';
 export const DOCUMENTS_TASK = 'Awaiting Documents';
 export const UPLOAD_TASK = 'Awaiting Policy Upload';
@@ -245,7 +251,8 @@ export class GatewayService {
     await this.store.audit({
       at: this.iso(),
       who: actor === 'System' ? 'System' : actor.name,
-      role: actor === 'System' ? '—' : ROLE_LABEL[actor.role],
+      // ds_audit_log role is a WorkHub24 dropdown: Partner, Insurer, ASIB, System.
+      role: actor === 'System' ? 'System' : ROLE_LABEL[actor.role],
       action,
       record,
       details
@@ -557,6 +564,17 @@ export class GatewayService {
       comment: actor.name,
       fields: { result: input.decision, loadingPct: loadingPct ?? 0, revisedPremium: revisedPremium ?? request.quote.final, reason: input.reason }
     });
+    // WorkHub24 sub-workflows cannot map fields back: the result goes on the WF-01 card ("Referral Approved?"
+    // reads referralResult), with the loaded premium, then WF-01 "Awaiting Referral Decision" is completed.
+    await this.store.completeTask({
+      workflow: 'WF-01',
+      ref: requestNo,
+      taskName: REFERRAL_TASK,
+      action: 'DONE',
+      comment: actor.name,
+      fields: { referralResult: input.decision, ...(revisedPremium !== undefined ? { d_premium: revisedPremium } : {}) },
+      waitMs: REFERRAL_TASK_WAIT_MS
+    });
     request.referral = { ...request.referral!, decision: input.decision, loadingPct, revisedPremium, reason: input.reason, decidedBy: actor.name, decidedAt: this.iso() };
     if (input.decision === 'Declined') {
       request.status = 'Declined';
@@ -710,21 +728,95 @@ export class GatewayService {
       paymentDue: due.toISOString().slice(0, 10),
       documents,
       issuedAt: at,
-      issuedBy: actor.name
+      issuedBy: actor.name,
+      policyStatus: 'Active',
+      lastUpdatedAt: at,
+      lastUpdatedBy: actor.name,
+      updateSource: 'Issued',
+      history: []
     };
     await this.store.createPolicy(policy);
     await this.audit(actor, 'Uploaded policy', requestNo, `Policy ${policy.policyNo} · ${documents.length} files`);
     return { status: request.status, policyNo: policy.policyNo };
   }
 
+  /** A policy past its end date reads as Expired (unless cancelled); the stored status is left as it is. */
+  private withExpiry(policy: Policy): Policy {
+    const today = sriLankaDate(this.now());
+    return policy.policyStatus !== 'Cancelled' && policy.endDate && policy.endDate < today ? { ...policy, policyStatus: 'Expired' } : policy;
+  }
+
   async listPolicies(scope: Scope, filter: RowFilter = {}) {
-    return this.store.listPolicies(scope, filter);
+    return (await this.store.listPolicies(scope, filter)).map((p) => this.withExpiry(p));
+  }
+
+  /**
+   * Portal policy update by the policy's insurer (no workflow): Renewal needs new dates and sets Renewed;
+   * Endorsement sets Endorsed and may change the premium or dates; Cancellation sets Cancelled. The ds_policy
+   * row gets the new dates, premium, status and last update, and the change is appended to the history.
+   */
+  async updatePolicy(
+    actor: Actor,
+    scope: Scope,
+    policyNo: string,
+    input: { change: PolicyChange; startDate?: string; endDate?: string; premium?: number; note: string },
+    document?: UploadedFile
+  ) {
+    if (scope.kind !== 'insurer') throw new ApiError('NOT_AUTHORISED', 'Only the insurer can update its policies.');
+    const policy = await this.getPolicy(scope, policyNo);
+    if (policy.policyStatus === 'Cancelled') throw new ApiError('ALREADY_SUBMITTED', 'This policy has been cancelled and cannot be changed.');
+    const fields: Record<string, string> = {};
+    const date = /^\d{4}-\d{2}-\d{2}$/;
+    if (!input.note.trim()) fields.note = 'Describe the change.';
+    if (input.startDate && !date.test(input.startDate)) fields.startDate = 'Enter a valid start date.';
+    if (input.endDate && !date.test(input.endDate)) fields.endDate = 'Enter a valid end date.';
+    if (input.change === 'Renewal') {
+      if (!input.startDate) fields.startDate = 'Enter the renewed start date.';
+      if (!input.endDate) fields.endDate = 'Enter the renewed end date.';
+      if (input.startDate && date.test(input.startDate) && input.startDate <= policy.startDate) fields.startDate = 'The renewal must start after the current start date.';
+    }
+    if (input.change === 'Cancellation' && (input.endDate || input.startDate || input.premium !== undefined)) {
+      fields.change = 'A cancellation takes only a note and an optional document.';
+    }
+    if (input.premium !== undefined && !(Number.isFinite(input.premium) && input.premium > 0)) fields.premium = 'Enter a premium above zero.';
+    const startDate = input.startDate || policy.startDate;
+    const endDate = input.endDate || policy.endDate;
+    if (!fields.endDate && !fields.startDate && endDate <= startDate) fields.endDate = 'Must be after the start date';
+    if (Object.keys(fields).length) throw new ApiError('VALIDATION', 'Check the highlighted fields.', { fields });
+
+    const at = this.iso();
+    const toStatus: PolicyStatus = input.change === 'Renewal' ? 'Renewed' : input.change === 'Endorsement' ? 'Endorsed' : 'Cancelled';
+    const premium = input.premium ?? policy.premium;
+    const entry: PolicyHistoryEntry = {
+      at, by: actor.name, source: 'Portal', change: input.change, fromStatus: policy.policyStatus, toStatus,
+      startDate, endDate, premium, note: input.note.trim(), ...(document ? { documentUrl: document.url } : {})
+    };
+    const updated: Policy = {
+      ...policy,
+      startDate,
+      endDate,
+      premium,
+      policyStatus: toStatus,
+      lastUpdatedAt: at,
+      lastUpdatedBy: actor.name,
+      updateSource: 'Portal',
+      history: [...policy.history, entry],
+      documents: document
+        ? [...policy.documents, { kind: 'other', name: `${input.change} · ${document.originalName}`, size: document.size, url: document.url, uploadedAt: at, uploadedBy: policy.insurerName }]
+        : policy.documents
+    };
+    await this.store.savePolicy(updated);
+    const what = input.change === 'Cancellation'
+      ? 'Cancelled'
+      : `${input.change}${input.startDate || input.endDate ? ` · ${startDate} to ${endDate}` : ''}${input.premium !== undefined ? ` · premium LKR ${premium}` : ''}`;
+    await this.audit(actor, `Policy ${input.change.toLowerCase()}`, policyNo, `${what} · ${entry.note}`);
+    return updated;
   }
 
   async getPolicy(scope: Scope, policyNo: string) {
     const policy = await this.store.getPolicy(policyNo);
     if (!policy || !inScope(scope, policyOwner(policy))) throw new ApiError('LINK_INVALID', 'Policy not found.');
-    return policy;
+    return this.withExpiry(policy);
   }
 
   // ---------- ASIB ----------

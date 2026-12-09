@@ -181,6 +181,28 @@ export interface GatewayRequest {
   documents: StoredDocument[];
 }
 
+export type PolicyStatus = 'Active' | 'Renewed' | 'Endorsed' | 'Cancelled' | 'Expired';
+export const POLICY_STATUSES: PolicyStatus[] = ['Active', 'Renewed', 'Endorsed', 'Cancelled', 'Expired'];
+/** Where the latest change to a policy came from: the issue itself, the insurer portal, or (later) an insurer API. */
+export type PolicyUpdateSource = 'Issued' | 'Portal' | 'API';
+export type PolicyChange = 'Renewal' | 'Endorsement' | 'Cancellation';
+export const POLICY_CHANGES: PolicyChange[] = ['Renewal', 'Endorsement', 'Cancellation'];
+
+/** One change to an issued policy (kept in policyJson). */
+export interface PolicyHistoryEntry {
+  at: string;
+  by: string;
+  source: Exclude<PolicyUpdateSource, 'Issued'>;
+  change: PolicyChange;
+  fromStatus: PolicyStatus;
+  toStatus: PolicyStatus;
+  startDate: string;
+  endDate: string;
+  premium: number;
+  note: string;
+  documentUrl?: string;
+}
+
 export interface Policy {
   policyNo: string;
   /** ds_policy record id (WorkHub24 mode). */
@@ -207,6 +229,12 @@ export interface Policy {
   documents: StoredDocument[];
   issuedAt: string;
   issuedBy: string;
+  /** Active at issue; Renewed, Endorsed or Cancelled after an insurer update. */
+  policyStatus: PolicyStatus;
+  lastUpdatedAt: string;
+  lastUpdatedBy: string;
+  updateSource: PolicyUpdateSource;
+  history: PolicyHistoryEntry[];
 }
 
 export type PricingVersionStatus = 'Testing' | 'Failed' | 'Live' | 'Rejected' | 'Retired';

@@ -1,14 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { loadGatewayWh24Config, placeholdersLeft, TODO, type GatewayWh24Config } from '../src/gateway/wh24/gatewayConfig.js';
+import { checkGatewayConfig, loadGatewayWh24Config, placeholdersLeft, TODO, type GatewayWh24Config } from '../src/gateway/wh24/gatewayConfig.js';
 import { Wh24Rest } from '../src/gateway/wh24/rest.js';
 import { cardIdOf, Wh24GatewayStore } from '../src/gateway/wh24/wh24Store.js';
 import type { GatewayRequest } from '../src/gateway/types.js';
 
-/** The repo config with every TODO_FROM_REN replaced by a readable fake id. */
+/** Columns of the system Tasks History view: their real names, as WorkHub24 returns them. */
+const REAL_COLUMNS = new Set(['viewColumns.taskId', 'viewColumns.taskCardId', 'viewColumns.taskCompletedDate', 'viewColumns.taskStatus']);
+
+/**
+ * The repo config with every ID and key replaced by a readable fake id ("id:<path>"), so the tests do not
+ * depend on the real WorkHub24 keys. Task names and the task-history columns keep their real values.
+ */
 function filledConfig(): GatewayWh24Config {
   const fill = (value: unknown, path: string): unknown => {
-    if (value === TODO) return `id:${path}`;
+    if (typeof value === 'string' && !path.startsWith('tasks.') && !path.startsWith('_') && !REAL_COLUMNS.has(path)) return `id:${path}`;
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value as object).map(([k, v]) => [k, fill(v, path ? `${path}.${k}` : k)]));
     return value;
   };
@@ -91,7 +97,9 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     const fromEnv = loadGatewayWh24Config(undefined, { WH24_VIEW_FINANCE_USERS: '901', WH24_VIEW_TASKS: '902' });
     expect(fromEnv.views.financeUsers).toBe('901');
     expect(fromEnv.views.taskHistory).toBe('902');
-    expect(fromEnv.views.asibUsers).toBe(TODO);
+    // asibUsers is filled in the config itself; .env.local only fills views still at TODO_FROM_REN.
+    expect(fromEnv.views.asibUsers).toBe(cfg.views.asibUsers);
+    expect(fromEnv.views.insurers).toBe(TODO);
   });
 
   it('creates the WF-01 card, ds_request mirror and ds_quote row, with a capital-B Bearer token', async () => {
@@ -237,7 +245,8 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
           [p.startDate]: '2026-12-10',
           [p.endDate]: '2027-12-09',
           [p.premium]: '240565',
-          [p.paymentStatus]: 'Payment pending',
+          // WorkHub24's paymentStatus dropdown says Pending.
+          [p.paymentStatus]: 'Pending',
           [p.policyJson]: '{"cut off":',
           [cfg.viewColumns.recordId]: '88'
         }] }
@@ -260,7 +269,13 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
       startDate: '2026-12-10',
       endDate: '2027-12-09',
       paymentDue: '2027-01-10',
-      issuedBy: 'Dilani Wickramasinghe'
+      paymentStatus: 'Payment pending',
+      issuedBy: 'Dilani Wickramasinghe',
+      // No policyStatus column value yet: a policy reads as Active, issued, with no changes.
+      policyStatus: 'Active',
+      updateSource: 'Issued',
+      lastUpdatedBy: 'Dilani Wickramasinghe',
+      history: []
     });
   });
 
@@ -434,6 +449,7 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
       ? { body: [{ 'id:fields.ds_insurer.code': 'INS-B', 'id:fields.ds_insurer.name': 'Orient Insurance', 'id:fields.ds_insurer.active': 'Yes', 'id:fields.ds_insurer.pricingMethod': 'API', 'id:fields.ds_insurer.bindingMethod': 'Portal', 'id:fields.ds_insurer.contactEmail': 'quotes@insurer-b.lk', 'id:viewColumns.recordId': 12 }] }
       : { body: {} }));
     const store = new Wh24GatewayStore(rest(fn), filledConfig());
+    // partnerCommissionPct is empty in the row: the gateway-insurers.json rate is kept (no key).
     expect(await store.loadInsurers()).toEqual({ 'INS-B': { name: 'Orient Insurance', active: true, pricingMethod: 'API', bindingMethod: 'Portal', contactEmail: 'quotes@insurer-b.lk', quoteApiUrl: '', acceptReferrals: false } });
     await store.saveInsurer('INS-B', { pricingMethod: 'Macro' });
     expect(calls.at(-1)).toMatchObject({ method: 'PUT', url: 'https://wh24.example/api/datatables/t1/id%3Adatastores.ds_insurer/records/12', body: { 'id:fields.ds_insurer.pricingMethod': 'Macro' } });
@@ -482,5 +498,100 @@ describe('Gateway WorkHub24 mode: one view per source, filtered in the backend',
     const { fn } = fakeFetch(() => ({ body: [requestRow(old)] }));
     const [r] = await new Wh24GatewayStore(rest(fn), filledConfig()).listRequests({ kind: 'asib' });
     expect(r!.vehicle.usage).toBe('Hiring');
+  });
+
+  it('reads partnerCommissionPct from ds_insurer as a number when it is filled in', async () => {
+    const { fn } = fakeFetch(() => ({ body: [
+      { 'id:fields.ds_insurer.code': 'INS-A', 'id:fields.ds_insurer.name': 'Fairfirst Insurance', 'id:fields.ds_insurer.active': 'Yes', 'id:fields.ds_insurer.partnerCommissionPct': '11.5' },
+      { 'id:fields.ds_insurer.code': 'INS-C', 'id:fields.ds_insurer.name': 'HNB General', 'id:fields.ds_insurer.active': 'Yes', 'id:fields.ds_insurer.partnerCommissionPct': '  ' }
+    ] }));
+    const rows = await new Wh24GatewayStore(rest(fn), filledConfig()).loadInsurers();
+    expect(rows!['INS-A']!.partnerCommissionPct).toBe(11.5);
+    expect(rows!['INS-C']).not.toHaveProperty('partnerCommissionPct');
+  });
+
+  it('referral result: writes referralResult and the loaded premium on WF-01, then waits for "Awaiting Referral Decision" to open', async () => {
+    let lookups = 0;
+    const { fn, calls } = fakeFetch((c) => {
+      if (!c.url.includes('views.taskHistory')) return { body: {} };
+      lookups += 1;
+      // WF-01 reaches the task only after the WF-03 sub-workflow ends: not open on the first two lookups.
+      return { body: lookups < 3 ? [] : [{ iD: '31', Task_Name: 'Awaiting Referral Decision', completedDate: null }] };
+    });
+    await new Wh24GatewayStore(rest(fn), filledConfig(), { taskRetryMs: 1 }).completeTask({
+      workflow: 'WF-01', ref: 'IBG-2026-01234', taskName: 'Awaiting Referral Decision', action: 'DONE', comment: 'Dilani Wickramasinghe',
+      fields: { referralResult: 'Approved with loading', d_premium: 276_649.75 }, waitMs: 8_000
+    });
+    expect(calls.map((c) => c.method)).toEqual(['PUT', 'GET', 'GET', 'GET', 'POST']);
+    expect(calls[0]).toMatchObject({ url: 'https://wh24.example/api/workflows/t1/id%3Aworkflows.WF-01/cards/1234', body: { 'id:fields.WF-01.referralResult': 'Approved with loading', 'id:fields.WF-01.d_premium': 276_649.75 } });
+    expect(new URL(calls[1].url).searchParams.get('Task_Name')).toBe('Awaiting Referral Decision');
+    expect(calls.at(-1)).toMatchObject({ url: 'https://wh24.example/api/tasks/t1/tasks/31', body: { action: 'DONE', comment: 'Dilani Wickramasinghe' } });
+  });
+
+  it('referral result: gives up with PENDING when the task does not open within waitMs', async () => {
+    let t = 0;
+    const { fn, calls } = fakeFetch((c) => ({ body: c.url.includes('views.taskHistory') ? [] : {} }));
+    const store = new Wh24GatewayStore(rest(fn), filledConfig(), { taskRetryMs: 0, now: () => (t += 1_000) });
+    await expect(store.completeTask({ workflow: 'WF-01', ref: 'IBG-2026-01234', taskName: 'Awaiting Referral Decision', action: 'DONE', comment: 'x', fields: { referralResult: 'Declined' }, waitMs: 8_000 }))
+      .rejects.toMatchObject({ code: 'PENDING' });
+    // Field write, then lookups until 8 s have passed; never a task completion.
+    expect(calls.filter((c) => c.url.includes('views.taskHistory')).length).toBeGreaterThan(1);
+    expect(calls.filter((c) => c.url.includes('views.taskHistory')).length).toBeLessThanOrEqual(9);
+    expect(calls.some((c) => c.url.includes('/api/tasks/'))).toBe(false);
+  });
+
+  it('maps backend values to the WorkHub24 dropdown options (payment status, test result)', async () => {
+    const { fn, calls } = fakeFetch(() => ({ body: { id: 5 } }));
+    const store = new Wh24GatewayStore(rest(fn), filledConfig());
+    const policy = {
+      policyNo: 'A/MV/26/000101', requestNo: 'IBG-2026-01234', insurerCode: 'INS-A', insurerName: 'Fairfirst Insurance', partnerCode: 'FP-01', partnerName: 'Bank of Ceylon', branch: 'Colombo 02',
+      customerName: 'Kasun Perera', vehicle: 'Toyota Aqua', registrationNo: 'CAB-4521', plan: 'Comprehensive', planCode: 'COMP', premium: 240_565, sumInsured: 8_000_000, excess: 25_000, addOns: [],
+      startDate: '2026-12-10', endDate: '2027-12-09', paymentStatus: 'Payment pending', paymentDue: '2027-01-10', documents: [], issuedAt: '2026-12-08T05:00:00.000Z', issuedBy: 'Dilani Wickramasinghe',
+      policyStatus: 'Active', lastUpdatedAt: '2026-12-08T05:00:00.000Z', lastUpdatedBy: 'Dilani Wickramasinghe', updateSource: 'Issued', history: []
+    } as const;
+    await store.createPolicy({ ...policy, documents: [], addOns: [], history: [] });
+    expect(calls[0].body).toMatchObject({ 'id:fields.ds_policy.paymentStatus': 'Pending', 'id:fields.ds_policy.policyStatus': 'Active', 'id:fields.ds_policy.updateSource': 'Issued', 'id:fields.ds_policy.lastUpdatedBy': 'Dilani Wickramasinghe' });
+
+    const version = { id: 'v1', insurerCode: 'INS-A', insurerName: 'Fairfirst Insurance', version: 'INS-A-v1', fileName: 'a.xlsx', uploadedBy: { userCode: 'AU-01', name: 'A' }, uploadedAt: '2026-12-08T05:00:00.000Z', status: 'Testing' as const };
+    await store.createPricingVersion({ ...version, test: { passed: 12, failed: 0, total: 12, largestChange: '', cases: [] } });
+    await store.createPricingVersion({ ...version, test: { passed: 11, failed: 1, total: 12, largestChange: '', cases: [] } });
+    const cards = calls.filter((c) => c.method === 'POST' && c.url.includes('WF-04'));
+    expect(cards.map((c) => c.body['id:fields.WF-04.testResult'])).toEqual(['Passed', 'Failed']);
+  });
+
+  it('saves a policy update to its ds_policy row with the history in policyJson', async () => {
+    const { fn, calls } = fakeFetch(() => ({ body: {} }));
+    const history = [{ at: '2026-12-20T05:00:00.000Z', by: 'Dilani Wickramasinghe', source: 'Portal' as const, change: 'Endorsement' as const, fromStatus: 'Active' as const, toStatus: 'Endorsed' as const, startDate: '2026-12-10', endDate: '2027-12-09', premium: 250_000, note: 'Added driver', documentUrl: 'http://x/e.pdf' }];
+    await new Wh24GatewayStore(rest(fn), filledConfig()).savePolicy({
+      policyNo: 'P1', recordId: '88', requestNo: 'IBG-2026-01234', insurerCode: 'INS-A', insurerName: 'Fairfirst Insurance', partnerCode: 'FP-01', partnerName: 'Bank of Ceylon', branch: 'Colombo 02',
+      customerName: 'Kasun Perera', vehicle: 'Toyota Aqua', registrationNo: 'CAB-4521', plan: 'Comprehensive', planCode: 'COMP', premium: 250_000, sumInsured: 8_000_000, excess: 25_000, addOns: [],
+      startDate: '2026-12-10', endDate: '2027-12-09', paymentStatus: 'Paid', paymentDue: '2027-01-10', documents: [], issuedAt: '2026-12-08T05:00:00.000Z', issuedBy: 'Dilani Wickramasinghe',
+      policyStatus: 'Endorsed', lastUpdatedAt: '2026-12-20T05:00:00.000Z', lastUpdatedBy: 'Dilani Wickramasinghe', updateSource: 'Portal', history
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ method: 'PUT', url: 'https://wh24.example/api/datatables/t1/id%3Adatastores.ds_policy/records/88' });
+    expect(calls[0].body).toMatchObject({ 'id:fields.ds_policy.premium': 250_000, 'id:fields.ds_policy.policyStatus': 'Endorsed', 'id:fields.ds_policy.updateSource': 'Portal', 'id:fields.ds_policy.lastUpdatedAt': '2026-12-20T05:00:00.000Z', 'id:fields.ds_policy.paymentStatus': 'Paid' });
+    expect(JSON.parse(calls[0].body['id:fields.ds_policy.policyJson']).history).toEqual(history);
+  });
+
+  it('dry config check: lists the placeholders left and flags missing, empty or non-string keys', () => {
+    const cfg = loadGatewayWh24Config(undefined, {});
+    const check = checkGatewayConfig(cfg);
+    expect(check.invalid).toEqual([]);
+    expect(check.placeholders).toEqual(expect.arrayContaining(['viewColumns.cardId', 'viewColumns.recordId', 'fields.ds_request.requestNo', 'fields.ds_pricing_version.versionId']));
+    expect(cfg.tasks['WF-01'].referral).toBe('Awaiting Referral Decision');
+    expect(cfg.fields['WF-01'].referralResult).toBe('referralResult');
+
+    const broken = JSON.parse(JSON.stringify(cfg));
+    delete broken.fields['WF-01'].referralResult;
+    broken.fields.ds_policy.policyStatus = ' ';
+    broken.views.requests = 42;
+    broken.fields.ds_quote.extra = '';
+    expect(checkGatewayConfig(broken).invalid).toEqual([
+      { path: 'views.requests', problem: 'not a string (number)' },
+      { path: 'fields.WF-01.referralResult', problem: 'missing' },
+      { path: 'fields.ds_quote.extra', problem: 'not a non-empty string' },
+      { path: 'fields.ds_policy.policyStatus', problem: 'empty' }
+    ]);
   });
 });

@@ -94,6 +94,16 @@ const filterSchema = z.object({
   requestNo: z.string().max(40).optional()
 });
 
+/** Multipart text fields: an empty string means "not given". */
+const blank = (v: unknown) => (v === '' || v === undefined || v === null ? undefined : v);
+const policyUpdateSchema = z.object({
+  change: z.enum(['Renewal', 'Endorsement', 'Cancellation']),
+  startDate: z.preprocess(blank, z.string().trim().max(10).optional()),
+  endDate: z.preprocess(blank, z.string().trim().max(10).optional()),
+  premium: z.preprocess(blank, z.coerce.number().optional()),
+  note: z.string().trim().max(1000).default('')
+});
+
 const documentsSchema = z.object({ photos: z.boolean().optional(), valuation: z.boolean().optional(), proposal: z.boolean().optional() }).strict();
 
 const approveSchema = z.object({ decision: z.enum(['approve', 'reject']), comment: z.string().trim().max(500).optional() });
@@ -140,6 +150,11 @@ export function createGatewayRoutes(service: GatewayService, uploadDirectory: st
     dest: gatewayDir,
     limits: { fileSize: 10 * 1024 * 1024, files: 3 },
     fileFilter: (_req, file, cb) => (docTypes.test(file.mimetype) ? cb(null, true) : cb(new ApiError('VALIDATION', 'Attach a PDF, JPG, PNG or SVG file.', { fields: { [file.fieldname]: 'PDF, JPG, PNG or SVG only.' } })))
+  });
+  const policyUpdateUpload = multer({
+    dest: gatewayDir,
+    limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+    fileFilter: (_req, file, cb) => (file.mimetype === 'application/pdf' ? cb(null, true) : cb(new ApiError('VALIDATION', 'Attach the document as a PDF.', { fields: { document: 'PDF only.' } })))
   });
   const macroUpload = multer({
     dest: gatewayDir,
@@ -217,6 +232,17 @@ export function createGatewayRoutes(service: GatewayService, uploadDirectory: st
         card: fileOf(files.card?.[0]),
         qr: fileOf(files.qr?.[0])
       });
+    })
+  );
+
+  /** Portal policy update (renewal, endorsement, cancellation) by the policy's own insurer. */
+  router.post(
+    '/insurer/policies/:policyNo/update',
+    requireRole('insurer'),
+    policyUpdateUpload.single('document'),
+    route(async (req) => {
+      const { actor, scope } = ctx(req);
+      return service.updatePolicy(actor, scope, param(req, 'policyNo'), policyUpdateSchema.parse(req.body), fileOf(req.file));
     })
   );
 

@@ -2,7 +2,7 @@ import { ApiError } from '../../errors.js';
 import { filterAudit, filterPolicies, filterRequests, type RowFilter } from '../filters.js';
 import { ADD_ON_NAMES, normalizeUsage, PLAN_NAMES, type AddOnCode, type PlanCode, type PolicyType } from '../pricing/motorRating.js';
 import type { GatewayStore, InsurerSettingsPatch, StoredQuote, TaskCompletion } from '../store.js';
-import type { AuditEntry, CoverNote, DocState, DocumentsStatus, GatewayRequest, Policy, PricingVersion, Scope } from '../types.js';
+import { POLICY_STATUSES, type AuditEntry, type CoverNote, type DocState, type DocumentsStatus, type GatewayRequest, type Policy, type PolicyStatus, type PolicyUpdateSource, type PricingVersion, type Scope } from '../types.js';
 import type { QuoteBreakdown } from '../insurers/adapter.js';
 import { mapFields, placeholdersLeft, type GatewayWh24Config } from './gatewayConfig.js';
 import { ViewRepository } from './repository.js';
@@ -57,7 +57,8 @@ function compactPolicy(policy: Policy) {
   return {
     paymentDue: policy.paymentDue,
     issuedAt: policy.issuedAt,
-    issuedBy: policy.issuedBy
+    issuedBy: policy.issuedBy,
+    ...(policy.history?.length ? { history: policy.history } : {})
   };
 }
 
@@ -87,8 +88,13 @@ const isRequestStatus = (v: unknown): v is GatewayRequest['status'] => v === 'Qu
 const docState = (v: unknown): DocState | undefined => (v === 'Received' || v === 'Pending' ? v : undefined);
 const isVersionStatus = (v: unknown): v is PricingVersion['status'] =>
   v === 'Testing' || v === 'Failed' || v === 'Live' || v === 'Rejected' || v === 'Retired';
-const isPaymentStatus = (v: unknown): v is Policy['paymentStatus'] =>
-  v === 'Payment pending' || v === 'Paid' || v === 'Overdue';
+/** ds_policy paymentStatus is a WorkHub24 dropdown: Pending, Paid, Overdue. */
+const paymentStatusIn = (v: unknown): Policy['paymentStatus'] | undefined =>
+  v === 'Pending' || v === 'Payment pending' ? 'Payment pending' : v === 'Paid' || v === 'Overdue' ? v : undefined;
+const paymentStatusOut = (v: Policy['paymentStatus']) => (v === 'Payment pending' ? 'Pending' : v);
+const policyStatusOf = (v: unknown): PolicyStatus | undefined => (POLICY_STATUSES as unknown[]).includes(v) ? (v as PolicyStatus) : undefined;
+const updateSourceOf = (v: unknown): PolicyUpdateSource | undefined => (v === 'Issued' || v === 'Portal' || v === 'API' ? v : undefined);
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function planCodeFrom(value: unknown): PlanCode | undefined {
   if (isPlanCode(value)) return value;
@@ -141,7 +147,12 @@ export class Wh24GatewayStore implements GatewayStore {
   readonly mode = 'wh24' as const;
   readonly views: ViewRepository;
 
-  constructor(private readonly rest: Wh24Rest, private readonly cfg: GatewayWh24Config, options: { ttlMs?: number; now?: () => number } = {}) {
+  private readonly taskRetryMs: number;
+  private readonly clock: () => number;
+
+  constructor(private readonly rest: Wh24Rest, private readonly cfg: GatewayWh24Config, options: { ttlMs?: number; now?: () => number; taskRetryMs?: number } = {}) {
+    this.taskRetryMs = options.taskRetryMs ?? 1_000;
+    this.clock = options.now ?? Date.now;
     const missing = placeholdersLeft(cfg);
     if (missing.length) {
       throw new Error(`GATEWAY_MODE=wh24 needs backend/config/gateway-wh24.json filled in (${missing.length} TODO_FROM_REN left, first: ${missing[0]}).`);
@@ -225,9 +236,10 @@ export class Wh24GatewayStore implements GatewayStore {
       referralCardId: r.referralCardId ?? '',
       coverNoteNo: r.coverNote?.no ?? '',
       coverNoteAt: r.coverNote?.at ?? '',
-      docPhotos: r.documentsStatus?.photos ?? '',
-      docValuation: r.documentsStatus?.valuation ?? '',
-      docProposal: r.documentsStatus?.proposal ?? '',
+      // Dropdowns (Pending / Received): left unset until binding approval creates the checklist.
+      docPhotos: r.documentsStatus?.photos,
+      docValuation: r.documentsStatus?.valuation,
+      docProposal: r.documentsStatus?.proposal,
       requestJson: compactJson('ds_request requestJson', compactRequest(r))
     });
   }
@@ -676,7 +688,13 @@ export class Wh24GatewayStore implements GatewayStore {
         await this.rest.updateCard(workflowId, cardId, mapFields(this.cfg.fields[task.workflow], task.fields));
       }
       // The task-history view keeps its Card_id / Task_Name / Workflow_Id placeholders; never cached.
-      const taskId = await this.rest.openTaskId(this.cfg.views.taskHistory, workflowId, cardId, task.taskName);
+      let taskId = await this.rest.openTaskId(this.cfg.views.taskHistory, workflowId, cardId, task.taskName);
+      // Some tasks open a moment later (WF-01 "Awaiting Referral Decision" after WF-03 ends): retry until waitMs.
+      const deadline = this.clock() + (task.waitMs ?? 0);
+      while (!taskId && this.clock() < deadline) {
+        await sleep(Math.max(0, Math.min(this.taskRetryMs, deadline - this.clock())));
+        taskId = await this.rest.openTaskId(this.cfg.views.taskHistory, workflowId, cardId, task.taskName);
+      }
       if (!taskId) throw new ApiError('PENDING', `WorkHub24 has not opened "${task.taskName}" yet. Try again in a moment.`);
       await this.rest.completeTask(taskId, task.action, task.comment);
     } finally {
@@ -696,7 +714,11 @@ export class Wh24GatewayStore implements GatewayStore {
       startDate: p.startDate,
       endDate: p.endDate,
       premium: p.premium,
-      paymentStatus: p.paymentStatus,
+      paymentStatus: paymentStatusOut(p.paymentStatus),
+      policyStatus: p.policyStatus,
+      lastUpdatedAt: p.lastUpdatedAt,
+      lastUpdatedBy: p.lastUpdatedBy,
+      updateSource: p.updateSource,
       policyJson: compactJson('ds_policy policyJson', compactPolicy(p))
     });
   }
@@ -704,6 +726,15 @@ export class Wh24GatewayStore implements GatewayStore {
   async createPolicy(policy: Policy) {
     try {
       policy.recordId = await this.rest.createRecord(this.cfg.datastores.ds_policy, this.policyFields(policy));
+    } finally {
+      this.views.invalidate('ds_policy');
+    }
+  }
+
+  async savePolicy(policy: Policy) {
+    if (!policy.recordId) throw new Error(`Policy ${policy.policyNo} has no ds_policy record id.`);
+    try {
+      await this.rest.updateRecord(this.cfg.datastores.ds_policy, policy.recordId, this.policyFields(policy));
     } finally {
       this.views.invalidate('ds_policy');
     }
@@ -730,6 +761,8 @@ export class Wh24GatewayStore implements GatewayStore {
     const planCode = planCodeFrom(stored.planCode) ?? request?.quote.plan ?? 'COMP';
     const issuedEvent = request?.timeline.find((event) => event.key === 'issued');
     const paymentStatusValue = value('paymentStatus');
+    const issuedAt = stored.issuedAt ?? issuedEvent?.at ?? request?.updatedAt ?? '';
+    const issuedBy = stored.issuedBy ?? issuedEvent?.by ?? request?.createdBy.name ?? '';
 
     return {
       ...stored,
@@ -752,11 +785,16 @@ export class Wh24GatewayStore implements GatewayStore {
       addOns: Array.isArray(stored.addOns) ? stored.addOns : request?.quote.addOns.map((addon) => addon.name) ?? [],
       startDate,
       endDate: str(value('endDate')) ?? stored.endDate ?? '',
-      paymentStatus: isPaymentStatus(paymentStatusValue) ? paymentStatusValue : stored.paymentStatus ?? 'Payment pending',
+      paymentStatus: paymentStatusIn(paymentStatusValue) ?? paymentStatusIn(stored.paymentStatus) ?? 'Payment pending',
       paymentDue: stored.paymentDue ?? dateFromStart(startDate),
       documents: Array.isArray(stored.documents) ? stored.documents : request?.documents ?? [],
-      issuedAt: stored.issuedAt ?? issuedEvent?.at ?? request?.updatedAt ?? '',
-      issuedBy: stored.issuedBy ?? issuedEvent?.by ?? request?.createdBy.name ?? ''
+      issuedAt,
+      issuedBy,
+      policyStatus: policyStatusOf(value('policyStatus')) ?? policyStatusOf(stored.policyStatus) ?? 'Active',
+      lastUpdatedAt: str(value('lastUpdatedAt')) ?? stored.lastUpdatedAt ?? issuedAt,
+      lastUpdatedBy: str(value('lastUpdatedBy')) ?? stored.lastUpdatedBy ?? issuedBy,
+      updateSource: updateSourceOf(value('updateSource')) ?? updateSourceOf(stored.updateSource) ?? 'Issued',
+      history: Array.isArray(stored.history) ? stored.history : []
     };
   }
 
@@ -786,7 +824,8 @@ export class Wh24GatewayStore implements GatewayStore {
       insurerCode: v.insurerCode,
       version: v.version,
       fileUrl: v.fileRef ?? v.fileUrl ?? '',
-      testResult: `${v.test.passed} of ${v.test.total} passed`,
+      // Dropdown (Passed / Failed); the per-case results stay in versionJson.
+      testResult: v.test.failed ? 'Failed' : 'Passed',
       uploadedBy: v.uploadedBy.name,
       approvedBy: v.approvedBy?.name ?? '',
       versionJson: compactJson('WF-04 versionJson', compactPricingVersion(v))
@@ -893,7 +932,11 @@ export class Wh24GatewayStore implements GatewayStore {
         quoteApiUrl: str(row[f.quoteApiUrl]) ?? '',
         contactEmail: str(row[f.contactEmail]),
         acceptReferrals: yes(row[f.acceptReferrals]),
-        ...(Number(row[f.referralHours]) > 0 ? { referralHours: Number(row[f.referralHours]) } : {})
+        ...(Number(row[f.referralHours]) > 0 ? { referralHours: Number(row[f.referralHours]) } : {}),
+        // Empty keeps the gateway-insurers.json rate.
+        ...(f.partnerCommissionPct && String(row[f.partnerCommissionPct] ?? '').trim() !== '' && Number.isFinite(Number(row[f.partnerCommissionPct]))
+          ? { partnerCommissionPct: Number(row[f.partnerCommissionPct]) }
+          : {})
       };
       for (const k of Object.keys(out[code]) as (keyof InsurerSettingsPatch)[]) if (out[code][k] === undefined) delete out[code][k];
     }

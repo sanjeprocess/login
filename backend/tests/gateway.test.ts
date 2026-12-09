@@ -283,11 +283,32 @@ describe('Gateway v2 API (mock mode)', () => {
     expect((await request(app).get('/api/insurer/queue?type=referrals').set(auth(insurer))).body.map((r: any) => r.requestNo)).toEqual([no]);
     const decided = await request(app).post(`/api/insurer/requests/${no}/referral-decision`).set(auth(insurer)).send({ decision: 'Approved with loading', loadingPct: 15, reason: 'Excess stays; 15% loading.' });
     expect(decided.body).toEqual({ status: 'Awaiting consent', revisedPremium: 276_649.75 });
-    expect(store.tasks.at(-1)).toMatchObject({ workflow: 'WF-03', taskName: 'Underwriter Review', action: 'DONE', fields: { result: 'Approved with loading', loadingPct: 15 } });
+    // WF-03 first, then the result goes back on the WF-01 card (with the loaded premium) and WF-01 moves on.
+    expect(store.tasks.slice(-2)).toMatchObject([
+      { workflow: 'WF-03', taskName: 'Underwriter Review', action: 'DONE', fields: { result: 'Approved with loading', loadingPct: 15 } },
+      { workflow: 'WF-01', ref: no, taskName: 'Awaiting Referral Decision', action: 'DONE', fields: { referralResult: 'Approved with loading', d_premium: 276_649.75 }, waitMs: 8_000 }
+    ]);
     expect((await request(app).post(`/api/insurer/requests/${no}/referral-decision`).set(auth(insurer)).send({ decision: 'Declined', reason: 'again' })).status).toBe(409);
 
     // A partner cannot use insurer endpoints.
     expect((await request(app).post(`/api/insurer/requests/${no}/binding`).set(auth(partner)).send({ decision: 'approve', coverStart: '2026-12-10' })).status).toBe(403);
+  });
+
+  it.each([
+    ['Approved', undefined, 'Awaiting consent', {}],
+    ['Declined', undefined, 'Declined', {}]
+  ] as const)('referral %s: referralResult goes on the WF-01 card, then "Awaiting Referral Decision" is completed', async (decision, loadingPct, status, extraFields) => {
+    const { app, client, store } = setup();
+    const partner = await signIn(app, client, 'FU-01');
+    const no = (await request(app).post('/api/requests').set(auth(partner)).send(submitBody({ agreement: 'No', disagreement: 'Too high' }))).body.requestNo;
+    const insurer = await signIn(app, client, 'IU-01');
+    const res = await request(app).post(`/api/insurer/requests/${no}/referral-decision`).set(auth(insurer)).send({ decision, loadingPct, reason: 'Checked' });
+    expect(res.body.status).toBe(status);
+    const [review, result] = store.tasks.slice(-2);
+    expect(review).toMatchObject({ workflow: 'WF-03', taskName: 'Underwriter Review', fields: { result: decision } });
+    expect(result).toEqual({ workflow: 'WF-01', ref: no, taskName: 'Awaiting Referral Decision', action: 'DONE', comment: 'Dilani Wickramasinghe', fields: { referralResult: decision, ...extraFields }, waitMs: 8_000 });
+    // No loading: d_premium is left as it was.
+    expect(result.fields).not.toHaveProperty('d_premium');
   });
 
   it('ASIB sees every request; insurer settings and the audit log are ASIB only', async () => {
@@ -373,5 +394,114 @@ describe('Gateway v2 API (mock mode)', () => {
     expect(a.base).toBe(200_000);
     const motorcycle = await request(app).post('/api/quotes/price').set(auth(partner)).send({ ...quote, category: 'Motorcycle', value: 1_000_000, addOns: [] });
     expect(motorcycle.body.quotes.find((q: any) => q.insurerCode === 'INS-A' && q.plan === 'COMP').base).toBe(36_000);
+  });
+});
+
+/** Takes one Fairfirst (INS-A) request to Policy issued; returns the tokens used and the policy number. */
+async function issuedPolicy(app: any, client: FakeWorkHub24Client) {
+  const partner = await signIn(app, client, 'FU-01');
+  const no = (await request(app).post('/api/requests').set(auth(partner)).send(submitBody())).body.requestNo;
+  await request(app).post(`/api/requests/${no}/consent/send`).set(auth(partner));
+  expect((await request(app).post(`/api/requests/${no}/consent/verify`).set(auth(partner)).send({ code: CONSENT_CODE })).body.status).toBe('Binding');
+  const insurer = await signIn(app, client, 'IU-01');
+  await request(app).post(`/api/insurer/requests/${no}/binding`).set(auth(insurer)).send({ decision: 'approve', coverStart: '2026-12-10' });
+  const asib = await signIn(app, client, 'AU-01');
+  await request(app).post(`/api/asib/requests/${no}/documents`).set(auth(asib)).send({ photos: true, valuation: true, proposal: true });
+  const upload = await request(app).post(`/api/insurer/requests/${no}/policy`).set(auth(insurer))
+    .field('policyNo', 'A/MV/26/000101').field('startDate', '2026-12-10').field('endDate', '2027-12-09')
+    .attach('policyPdf', Buffer.from('%PDF-1.4'), { filename: 'policy.pdf', contentType: 'application/pdf' });
+  expect(upload.body.status).toBe('Policy issued');
+  return { partner, insurer, asib, policyNo: 'A/MV/26/000101', path: '/api/insurer/policies/A%2FMV%2F26%2F000101/update' };
+}
+
+describe('Policy updates from insurers (portal)', () => {
+  it('a new policy is Active, issued, with no changes', async () => {
+    const { app, client } = setup();
+    const { partner, policyNo } = await issuedPolicy(app, client);
+    const p = (await request(app).get(`/api/policies/${encodeURIComponent(policyNo)}`).set(auth(partner))).body;
+    expect(p).toMatchObject({ policyStatus: 'Active', updateSource: 'Issued', lastUpdatedBy: 'Dilani Wickramasinghe', lastUpdatedAt: NOW.toISOString(), history: [] });
+  });
+
+  it('Renewal needs new dates and sets Renewed; the ds_policy row, history and audit are updated', async () => {
+    const { app, client, store } = setup();
+    const { insurer, partner, asib, policyNo, path } = await issuedPolicy(app, client);
+    const missing = await request(app).post(path).set(auth(insurer)).field('change', 'Renewal').field('note', 'Renewed for 2028');
+    expect(missing.status).toBe(422);
+    expect(missing.body.error.fields).toMatchObject({ startDate: 'Enter the renewed start date.', endDate: 'Enter the renewed end date.' });
+
+    const res = await request(app).post(path).set(auth(insurer))
+      .field('change', 'Renewal').field('startDate', '2027-12-10').field('endDate', '2028-12-09').field('premium', '255000').field('note', 'Renewed for another year')
+      .attach('document', Buffer.from('%PDF-1.4 renewal'), { filename: 'renewal.pdf', contentType: 'application/pdf' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ policyStatus: 'Renewed', startDate: '2027-12-10', endDate: '2028-12-09', premium: 255_000, updateSource: 'Portal', lastUpdatedBy: 'Dilani Wickramasinghe' });
+    expect(res.body.history).toEqual([expect.objectContaining({ change: 'Renewal', source: 'Portal', fromStatus: 'Active', toStatus: 'Renewed', by: 'Dilani Wickramasinghe', note: 'Renewed for another year', documentUrl: expect.stringMatching(/^http:\/\/localhost:4000\/uploads\/gateway\//) })]);
+    const stored = await store.getPolicy(policyNo);
+    expect(stored).toMatchObject({ policyStatus: 'Renewed', endDate: '2028-12-09', premium: 255_000 });
+    // Partner and ASIB see the change.
+    expect((await request(app).get(`/api/policies/${encodeURIComponent(policyNo)}`).set(auth(partner))).body.history).toHaveLength(1);
+    expect((await request(app).get(`/api/policies/${encodeURIComponent(policyNo)}`).set(auth(asib))).body.policyStatus).toBe('Renewed');
+    expect((await store.listAudit())[0]).toMatchObject({ action: 'Policy renewal', record: policyNo, role: 'Insurer', who: 'Dilani Wickramasinghe' });
+  });
+
+  it('Endorsement sets Endorsed and may change only the premium', async () => {
+    const { app, client } = setup();
+    const { insurer, path } = await issuedPolicy(app, client);
+    const res = await request(app).post(path).set(auth(insurer)).field('change', 'Endorsement').field('premium', '260000').field('note', 'Named driver added');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ policyStatus: 'Endorsed', premium: 260_000, startDate: '2026-12-10', endDate: '2027-12-09' });
+    expect(res.body.history[0]).toMatchObject({ change: 'Endorsement', fromStatus: 'Active', toStatus: 'Endorsed' });
+    expect(res.body.history[0]).not.toHaveProperty('documentUrl');
+  });
+
+  it('Cancellation sets Cancelled; a cancelled policy cannot be changed again', async () => {
+    const { app, client } = setup();
+    const { insurer, path } = await issuedPolicy(app, client);
+    expect((await request(app).post(path).set(auth(insurer)).field('change', 'Cancellation').field('premium', '1').field('note', 'x')).status).toBe(422);
+    const res = await request(app).post(path).set(auth(insurer)).field('change', 'Cancellation').field('note', 'Vehicle sold');
+    expect(res.body).toMatchObject({ policyStatus: 'Cancelled', premium: 240_565 });
+    const again = await request(app).post(path).set(auth(insurer)).field('change', 'Endorsement').field('note', 'late');
+    expect(again.status).toBe(409);
+  });
+
+  it('validates the change type, note, dates, premium and document type', async () => {
+    const { app, client } = setup();
+    const { insurer, path } = await issuedPolicy(app, client);
+    expect((await request(app).post(path).set(auth(insurer)).field('change', 'Transfer').field('note', 'x')).status).toBe(422);
+    const noNote = await request(app).post(path).set(auth(insurer)).field('change', 'Endorsement');
+    expect(noNote.body.error.fields.note).toBe('Describe the change.');
+    const badDates = await request(app).post(path).set(auth(insurer)).field('change', 'Endorsement').field('endDate', '2026-12-01').field('note', 'x');
+    expect(badDates.body.error.fields.endDate).toBe('Must be after the start date');
+    const early = await request(app).post(path).set(auth(insurer)).field('change', 'Renewal').field('startDate', '2026-12-10').field('endDate', '2027-12-09').field('note', 'x');
+    expect(early.body.error.fields.startDate).toBe('The renewal must start after the current start date.');
+    expect((await request(app).post(path).set(auth(insurer)).field('change', 'Endorsement').field('premium', '-5').field('note', 'x')).body.error.fields.premium).toBe('Enter a premium above zero.');
+    const png = await request(app).post(path).set(auth(insurer)).field('change', 'Endorsement').field('note', 'x')
+      .attach('document', Buffer.from('png'), { filename: 'e.png', contentType: 'image/png' });
+    expect(png.status).toBe(422);
+  });
+
+  it('only the policy\'s own insurer can update it: another insurer gets not found; partner and ASIB are refused', async () => {
+    const { app, client, store } = setup();
+    const { partner, asib, path, policyNo } = await issuedPolicy(app, client);
+    const orient = await signIn(app, client, 'IU-02');
+    const other = await request(app).post(path).set(auth(orient)).field('change', 'Endorsement').field('note', 'x');
+    expect(other.status).toBe(404);
+    expect((await request(app).post(path).set(auth(partner)).field('change', 'Endorsement').field('note', 'x')).status).toBe(403);
+    expect((await request(app).post(path).set(auth(asib)).field('change', 'Endorsement').field('note', 'x')).status).toBe(403);
+    expect((await store.getPolicy(policyNo))!.policyStatus).toBe('Active');
+  });
+
+  it('a policy past its end date reads as Expired', async () => {
+    const { app, client, gateway } = setup();
+    const { partner, policyNo } = await issuedPolicy(app, client);
+    (gateway as unknown as { now: () => Date }).now = () => new Date('2027-12-20T04:00:00Z');
+    expect((await request(app).get(`/api/policies/${encodeURIComponent(policyNo)}`).set(auth(partner))).body.policyStatus).toBe('Expired');
+  });
+
+  it('system audit rows use the WorkHub24 role option System', async () => {
+    const { app, client, store } = setup();
+    await issuedPolicy(app, client);
+    const system = (await store.listAudit()).filter((a) => a.who === 'System');
+    expect(system.length).toBeGreaterThan(0);
+    expect(system.every((a) => a.role === 'System')).toBe(true);
   });
 });
