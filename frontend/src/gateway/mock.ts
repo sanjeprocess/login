@@ -74,6 +74,23 @@ const INSURERS: MockInsurer[] = [
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const PREQ = ['The driver holds a valid driving licence', 'The vehicle is used only as stated, not for hire', 'The vehicle is 15 years old or less', 'All drivers are 25 or older', 'No claims in the last 3 years'];
 
+/** The pricing test set as the mock shows it (labels as the backend writes them). */
+const TEST_QUOTE: QuoteInput = { policyType: 'Individual', category: 'Motor car', make: 'Toyota', model: 'Aqua', year: 2019, value: 8_000_000, driverAge: 34, usage: 'Private', claimsLast3Years: 0, addOns: ['SRCC', 'TERR', 'PA'], prequal: [true, true, true, true, true] };
+const PRICING_CASES: [string, Partial<QuoteInput>, PlanCode][] = [
+  ['Private Car COMP 2019, LKR 8.0M', {}, 'COMP'],
+  ['Private Car COMP 2008, LKR 8.0M', { year: 2008, driverAge: 22, claimsLast3Years: 2, addOns: [] }, 'COMP'],
+  ['Private Car COMP 2025, LKR 0.5M', { year: 2025, value: 450_000, addOns: ['SRCC', 'FLOOD'] }, 'COMP'],
+  ['Private Car TPFT 2022, LKR 1.2M', { year: 2022, value: 1_200_000, addOns: [] }, 'TPFT'],
+  ['Private Car TP 2019, LKR 2.8M', { value: 2_800_000, addOns: [] }, 'TP'],
+  ['SUV / Jeep COMP 2017, LKR 3.9M', { category: 'SUV / Jeep', year: 2017, value: 3_900_000, addOns: [] }, 'COMP'],
+  ['Private Car TPFT 2014, LKR 6.5M', { year: 2014, value: 6_500_000, addOns: ['SRCC', 'FLOOD'] }, 'TPFT'],
+  ['Private Car TP 2012, LKR 8.0M', { year: 2012, addOns: [] }, 'TP'],
+  ['Private Car COMP 2009, LKR 11.5M', { year: 2009, value: 11_500_000, addOns: ['SRCC', 'FLOOD'] }, 'COMP'],
+  ['Private Car TPFT 2023, LKR 18.0M', { year: 2023, value: 18_000_000, usage: 'Hiring', addOns: [] }, 'TPFT'],
+  ['Private Car TP 2020, LKR 26.0M', { year: 2020, value: 26_000_000, addOns: ['SRCC', 'FLOOD'] }, 'TP'],
+  ['Private Car COMP 2015, LKR 30.0M', { year: 2015, value: 30_000_000, addOns: [] }, 'COMP'],
+];
+
 export function mockRate(q: QuoteInput, ins: MockInsurer, plan: PlanCode, quoteDate: string): Quote {
   const [comp, tpft, tp, min] = CAT[q.category] ?? CAT['Motor car'];
   const age = Math.max(0, Number(quoteDate.slice(0, 4)) - q.year);
@@ -147,6 +164,8 @@ export class MockIbgApi implements IbgApi {
   private requests: GatewayRequest[] = [];
   private policies: Policy[] = [];
   private versions: PricingVersion[] = [];
+  /** Rates an uploaded (mock) version brings in when it is approved. */
+  private pendingRates = new Map<string, { compPoints: number; fee: number }>();
   private auditLog: AuditEntry[] = [];
   private insurers = clone(INSURERS);
   private codes = new Map<string, string>();
@@ -686,16 +705,29 @@ export class MockIbgApi implements IbgApi {
     }
   }
 
+  /**
+   * Mock mode cannot read the workbook: every upload is taken as "comprehensive rates +0.25 points, policy fee
+   * LKR 600" (what Fairfirst_Motor_Pricing_2027.01.xlsx changes), tested against the insurer's current rates.
+   */
   async uploadPricingVersion(token: string, input: { insurerCode: string; version: string; file: File }) {
     try {
       const u = this.asib(token);
       const ins = this.insurers.find((i) => i.code === input.insurerCode);
       if (!ins) throw new ApiError('VALIDATION', 'Choose an insurer.', { fields: { insurerCode: 'Choose an insurer.' } });
+      const next = { ...ins, compPoints: ins.compPoints + 0.25, fee: 600 };
+      const cases = PRICING_CASES.map(([label, over, plan]) => {
+        const q = { ...TEST_QUOTE, ...over } as QuoteInput;
+        const currentFinal = mockRate(q, ins, plan, today()).final;
+        const final = mockRate(q, next, plan, today()).final;
+        return { name: label, label, final, currentFinal, changePct: Math.round(((final - currentFinal) / currentFinal) * 1000) / 10, refer: false, passed: final > 0 };
+      });
+      const top = [...cases].filter((c) => c.changePct !== 0).sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct))[0];
       const v: PricingVersion = {
         id: `v-${this.versions.length + 1}`, insurerCode: ins.code, insurerName: ins.name, version: input.version, fileName: input.file.name,
         uploadedBy: { userCode: u.userCode, name: u.name }, uploadedAt: new Date().toISOString(),
-        test: { passed: 12, failed: 0, total: 12, largestChange: 'Workbook test set passed' }, status: 'Testing',
+        test: { passed: cases.length, failed: 0, total: cases.length, largestChange: top ? `${top.changePct > 0 ? '+' : ''}${top.changePct.toFixed(1)}% on ${top.label}` : 'No price changes', cases }, status: 'Testing',
       };
+      this.pendingRates.set(v.id, { compPoints: next.compPoints, fee: next.fee });
       this.versions.unshift(v);
       this.audit(u, 'Uploaded pricing workbook', `${ins.name} ${v.version}`, `${v.fileName} · 12 of 12 passed`);
       return this.wait(v);
@@ -714,7 +746,7 @@ export class MockIbgApi implements IbgApi {
       if (input.decision === 'approve') {
         this.versions.filter((o) => o.insurerCode === v.insurerCode && o.status === 'Live').forEach((o) => (o.status = 'Retired'));
         const ins = this.insurers.find((i) => i.code === v.insurerCode);
-        if (ins) ins.pricingVersion = v.version;
+        if (ins) Object.assign(ins, { pricingVersion: v.version }, this.pendingRates.get(v.id) ?? {});
       }
       v.status = input.decision === 'approve' ? 'Live' : 'Rejected';
       v.approvedBy = { userCode: u.userCode, name: u.name };

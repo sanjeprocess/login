@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
@@ -9,6 +10,8 @@ import { ApiAdapter, InsurerNotConfiguredError } from '../src/gateway/insurers/a
 import { WorkbookEngine } from '../src/gateway/insurers/WorkbookEngine.js';
 import { pricingTestSet, runPricingTest } from '../src/gateway/service.js';
 import type { RatingInput } from '../src/gateway/pricing/motorRating.js';
+
+const FAIRFIRST_2027 = fileURLToPath(new URL('../../docs/pricing/Fairfirst_Motor_Pricing_2027.01.xlsx', import.meta.url));
 
 const case1: RatingInput = {
   category: 'Private Car',
@@ -80,6 +83,37 @@ describe('WorkbookEngine insurer rating', () => {
     changed.definedNames.remove('Outputs!$B$26', 'out_final_premium');
     const brokenModel = await engine.load(await workbookBytes(changed));
     expect(runPricingTest(brokenModel)).toMatchObject({ passed: 0, failed: 12, total: 12 });
+  });
+
+  it('Fairfirst 2027.01 (new rates) passes 12/12 and reports the change against the current INS-A price', async () => {
+    const registry = new InsurerRegistry();
+    const current = await registry.currentModel('INS-A');
+    const next = await new WorkbookEngine().load(await readFile(FAIRFIRST_2027));
+    expect(next.price(case1).final).toBe(263_771);
+    const test = runPricingTest(next, current);
+    expect(test).toMatchObject({ passed: 12, failed: 0, total: 12 });
+    expect(test.cases[0]).toMatchObject({ label: 'Private Car COMP 2019, LKR 8.0M', final: 263_771, currentFinal: 240_565, changePct: 9.6, passed: true });
+    // The referral case still refers, with its 3 reasons.
+    expect(test.cases[1]).toMatchObject({ refer: true, passed: true });
+    expect(test.largestChange).toMatch(/^\+\d+\.\d% on .+, LKR \d+\.\dM$/);
+    expect(test.cases.every((c) => c.changePct !== undefined && c.changePct >= 0)).toBe(true);
+  });
+
+  it('same workbook as the current one: "No price changes"; without a current one, no comparison', async () => {
+    const model = await new WorkbookEngine().load(await readFile(DEFAULT_PRICING_WORKBOOK));
+    const current = await new InsurerRegistry().currentModel('INS-A');
+    expect(runPricingTest(model, current)).toMatchObject({ passed: 12, largestChange: 'No price changes' });
+    expect(runPricingTest(model).largestChange).toBe('No current version to compare with');
+  });
+
+  it('fails a workbook whose default case refers', async () => {
+    const changed = new ExcelJS.Workbook();
+    await changed.xlsx.read(Readable.from([await readFile(DEFAULT_PRICING_WORKBOOK)]));
+    // Young-driver age limit 40: the default case (driver 34) now refers.
+    changed.getWorksheet('Rates')!.getCell('B31').value = 40;
+    const test = runPricingTest(await new WorkbookEngine().load(await workbookBytes(changed)));
+    expect(test.cases[0]).toMatchObject({ refer: true, passed: false });
+    expect(test.failed).toBeGreaterThan(0);
   });
 
   it('keeps API pricing isolated from workbook-backed Macro pricing', async () => {

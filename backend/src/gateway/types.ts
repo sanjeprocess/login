@@ -248,7 +248,12 @@ export interface PricingTestCase {
   refer: boolean;
   expectedRefer: boolean;
   passed: boolean;
+  /** Change against the insurer's current (Live or seeded) price, in % with one decimal. */
   changePct?: number;
+  /** The current price of the same case (absent when the current workbook could not price it). */
+  currentFinal?: number;
+  /** Short case description for the approver, e.g. "Private Car COMP 2019, LKR 8.0M". */
+  label?: string;
 }
 
 export interface PricingVersion {

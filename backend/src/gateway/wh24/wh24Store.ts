@@ -68,7 +68,8 @@ function compactPricingVersion(version: PricingVersion) {
     ...details,
     test: {
       ...test,
-      cases: test.cases.map(({ changePct: _changePct, ...testCase }) => testCase)
+      // changePct is recomputed from final and currentFinal on read; the label stands in for the long name.
+      cases: test.cases.map(({ changePct: _changePct, name, expectedRefer: _expectedRefer, ...testCase }) => (testCase.label ? testCase : { name, ...testCase }))
     }
   };
 }
@@ -95,6 +96,21 @@ const paymentStatusOut = (v: Policy['paymentStatus']) => (v === 'Payment pending
 const policyStatusOf = (v: unknown): PolicyStatus | undefined => (POLICY_STATUSES as unknown[]).includes(v) ? (v as PolicyStatus) : undefined;
 const updateSourceOf = (v: unknown): PolicyUpdateSource | undefined => (v === 'Issued' || v === 'Portal' || v === 'API' ? v : undefined);
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** A stored test case back to its full form: name from the label, changePct from final and currentFinal. */
+function expandCase(c: Partial<PricingVersion['test']['cases'][number]>): PricingVersion['test']['cases'][number] {
+  const final = number(c.final);
+  const currentFinal = c.currentFinal === undefined ? undefined : number(c.currentFinal);
+  return {
+    ...c,
+    name: c.name ?? c.label ?? '',
+    final,
+    refer: Boolean(c.refer),
+    expectedRefer: Boolean(c.expectedRefer ?? c.refer),
+    passed: Boolean(c.passed),
+    ...(currentFinal ? { currentFinal, changePct: Math.round(((final - currentFinal) / currentFinal) * 1000) / 10 } : {})
+  };
+}
 
 function planCodeFrom(value: unknown): PlanCode | undefined {
   if (isPlanCode(value)) return value;
@@ -912,7 +928,9 @@ export class Wh24GatewayStore implements GatewayStore {
         fileName: stored.fileName ?? '',
         uploadedBy: stored.uploadedBy ?? { userCode: '', name: 'Unknown' },
         uploadedAt: stored.uploadedAt ?? '',
-        test: stored.test ?? { passed: 0, failed: 0, total: 0, largestChange: 'Stored test details unavailable', cases: [] },
+        test: stored.test
+          ? { ...stored.test, cases: (stored.test.cases ?? []).map(expandCase) }
+          : { passed: 0, failed: 0, total: 0, largestChange: 'Stored test details unavailable', cases: [] },
         status: isVersionStatus(status) ? status : isVersionStatus(stored.status) ? stored.status : 'Failed'
       }];
     });

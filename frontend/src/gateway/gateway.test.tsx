@@ -464,12 +464,23 @@ describe('ASIB workspace', () => {
     await first.user.click(screen.getByRole('button', { name: /upload and test/i }));
     expect(await screen.findByText(/12 of 12 test cases passed/, {}, SLOW)).toBeInTheDocument();
     expect(screen.getByText('No · you uploaded it')).toBeInTheDocument();
+    // The approver sees 12 of 12, the largest change and current / new / change per case.
+    expect(screen.getByRole('region', { name: /test run/ })).toHaveTextContent('12 of 12 passed');
+    expect(screen.getByText(/^\+\d+\.\d% on /)).toBeInTheDocument();
+    const cases = screen.getByRole('table', { name: 'Test cases' });
+    const standard = within(cases).getByText('Private Car COMP 2019, LKR 8.0M').closest('tr')!;
+    expect(standard).toHaveTextContent('240,565');
+    expect(standard).toHaveTextContent('263,771');
+    expect(standard).toHaveTextContent('+9.6%');
     first.unmount();
 
     signInAs('AU-02');
     const { user } = renderApp('/a/pricing', { ibg: first.ibg });
     await user.click(await screen.findByRole('button', { name: 'Approve version' }, SLOW));
     expect(await screen.findByText('Fairfirst Insurance INS-A-v2 is live.', {}, SLOW)).toBeInTheDocument();
+    // Live now: the standard Fairfirst comprehensive quote uses the new rates.
+    const priced = await first.ibg.price('mock-login-finance-FU-01-1', { policyType: 'Individual', category: 'Motor car', make: 'Toyota', model: 'Aqua', year: 2019, value: 8_000_000, driverAge: 34, usage: 'Private', claimsLast3Years: 0, addOns: ['SRCC', 'TERR', 'PA'], prequal: [true, true, true, true, true] });
+    expect(priced.quotes.find((q) => q.insurerCode === 'INS-A' && q.plan === 'COMP')!.final).toBe(263_771);
   });
 
   it('renders a designed static screen (claims)', async () => {

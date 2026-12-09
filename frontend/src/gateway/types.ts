@@ -251,6 +251,18 @@ export interface InsurerSettings {
   quoteApiUrl: string;
 }
 
+/** One test case of a pricing version: the new price against the insurer's current one. */
+export interface PricingTestCase {
+  name: string;
+  /** e.g. "Private Car COMP 2019, LKR 8.0M" */
+  label?: string;
+  final: number;
+  currentFinal?: number;
+  changePct?: number;
+  refer: boolean;
+  passed: boolean;
+}
+
 export interface PricingVersion {
   id: string;
   insurerCode: string;
@@ -259,7 +271,7 @@ export interface PricingVersion {
   fileName: string;
   uploadedBy: { userCode: string; name: string };
   uploadedAt: string;
-  test: { passed: number; failed: number; total: number; largestChange: string };
+  test: { passed: number; failed: number; total: number; largestChange: string; cases?: PricingTestCase[] };
   status: 'Testing' | 'Failed' | 'Live' | 'Rejected' | 'Retired';
   approvedBy?: { userCode: string; name: string };
   approvedAt?: string;

@@ -63,6 +63,6 @@ export function maskSecrets(text: string, tenant?: string): string {
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer <token>')
     .replace(/("?(?:access_token|token|refresh_token|client_secret)"?\s*[:=]\s*"?)[^",\s}]+/gi, '$1<hidden>')
     // Sri Lankan mobiles (07X…, 947X…, +94 7X…): only the last 2 digits are kept.
-    .replace(/(?:\+?94[\s-]?|0)?7\d[\s-]?\d{3}[\s-]?\d{4}(?!\d)/g, (m) => `•••${m.replace(/\D/g, '').slice(-2)}`)
+    .replace(/(?<![\d])(?:\+?94[\s-]?|0)?7\d[\s-]?\d{3}[\s-]?\d{4}(?!\d)/g, (m) => `•••${m.replace(/\D/g, '').slice(-2)}`)
     .replace(/\b\d{6}\b/g, '••••••');
 }

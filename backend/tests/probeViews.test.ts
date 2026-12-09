@@ -34,6 +34,8 @@ describe('probe:views checks (read-only)', () => {
     expect(masked).not.toMatch(/tenant-42|abc\.def|771234567|246810|eyJhbGc/);
     expect(masked).toContain('<tenant>');
     expect(masked).toContain('•••67');
+    // A long number that only contains mobile-like digits (a timestamp) is left alone.
+    expect(maskSecrets('INS-A-e2e-1796778631277')).toBe('INS-A-e2e-1796778631277');
   });
 
   it('a failed WorkHub24 call keeps method, path, status and the first 500 characters of the body', async () => {

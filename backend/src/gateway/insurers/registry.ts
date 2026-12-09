@@ -86,6 +86,14 @@ export class InsurerRegistry {
     return model;
   }
 
+  /** The workbook an insurer prices with now: its Live version, or the seeded workbook when none is Live. */
+  async currentModel(code: string): Promise<CompiledWorkbook> {
+    const insurer = this.insurers.get(code);
+    if (!insurer) throw new Error(`Unknown insurer ${code}.`);
+    const live = this.live.get(code);
+    return this.modelForVersion(live?.modelKey ?? live?.version ?? insurer.pricingVersion);
+  }
+
   registerVersion(versionId: string, model: CompiledWorkbook): void {
     this.models.set(versionId, Promise.resolve(model));
   }

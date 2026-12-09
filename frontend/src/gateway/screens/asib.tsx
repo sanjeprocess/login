@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ApiError } from '../../api/types';
 import { useIbg } from '../api';
 import { Banner, Blocks, B, ButtonsView, Card, Cc, Chip, chart, custom, KvView, ListView, MONTHS, R, S, SegField, SelectField, Table, TextField, ToggleField, Toolbar, UploadField, kpi, type Cell } from '../blocks';
-import { dateLong, dateTime, fileSize, initials, openFor, timeOf, updated } from '../format';
+import { dateLong, dateTime, fileSize, initials, money, openFor, timeOf, updated } from '../format';
 import { I } from '../theme';
 import { CLOSED_STATUSES, DOCUMENT_ROWS, type DocumentKey, type GatewayRequest, type InsurerSettings, type PricingVersion } from '../types';
 import { LoadState, useWorkspaceSession, Workspace } from '../Workspace';
@@ -307,11 +307,25 @@ export function AsibPricing() {
             <Table title="Versions" cols={['Version', 'Insurer', 'Uploaded by', 'Uploaded', 'Test result', 'Approved by', 'Status', '']} rows={versions.map(row)} minW="1000px" empty="No versions uploaded yet. Live rates come from the insurer configuration." />
           </Card>
           {sel && (
-            <Card span={12} title={`${sel.version} · test run`}>
+            <Card span={12} title={`${sel.version} · test run`} sub={`${sel.insurerName} · new price against the current one, per test case`}>
               <KvView min="200px" items={[
-                ['File', sel.fileName], ['Test cases', `${sel.test.passed} passed, ${sel.test.failed} failed`], ['Largest change', sel.test.largestChange], ['Uploaded by', sel.uploadedBy.name],
+                ['File', sel.fileName], ['Test cases', `${sel.test.passed} of ${sel.test.total} passed${sel.test.failed ? ` · ${sel.test.failed} failed` : ''}`, 'big'], ['Largest change', sel.test.largestChange], ['Uploaded by', sel.uploadedBy.name],
                 ['You can approve', sel.status !== 'Testing' ? `No · ${sel.status.toLowerCase()}` : sel.uploadedBy.userCode === session.user.userCode ? 'No · you uploaded it' : 'Yes · you did not upload it'],
               ]} />
+              {sel.test.cases && sel.test.cases.length > 0 && (
+                <Table
+                  title="Test cases"
+                  cols={['Case', ['Current (LKR)', 'r'], ['New (LKR)', 'r'], ['Change', 'r'], 'Result']}
+                  rows={sel.test.cases.map((c): Cell[] => [
+                    S(c.label ?? c.name, c.refer ? 'Refers to the underwriter' : '', true),
+                    c.currentFinal ? money(c.currentFinal) : '—',
+                    c.final ? money(c.final) : '—',
+                    c.changePct === undefined ? '—' : `${c.changePct > 0 ? '+' : ''}${c.changePct.toFixed(1)}%`,
+                    Cc(c.passed ? 'Passed' : 'Failed'),
+                  ])}
+                  minW="760px"
+                />
+              )}
               {sel.status === 'Testing' && sel.uploadedBy.userCode !== session.user.userCode && (
                 <ButtonsView items={[['Approve version', () => void decide(sel, 'approve'), 'primary'], ['Reject', () => void decide(sel, 'reject'), 'danger']]} />
               )}

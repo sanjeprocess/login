@@ -165,16 +165,28 @@ interface ConsentCode {
 
 const hashCode = (salt: string, code: string) => crypto.createHash('sha256').update(`${salt}:${code}`).digest('hex');
 
-/** The two contractual workbook cases plus 10 generated coverage cases. */
-export function pricingTestSet(quoteDate = '2026-12-08'): { name: string; input: RatingInput; expectedFinal?: number }[] {
+/** "Private Car COMP 2019, LKR 8.0M": the case as the approver reads it. */
+export function caseLabel(input: RatingInput): string {
+  return `${input.category} ${input.plan} ${input.yearOfManufacture}, LKR ${(input.vehicleValue / 1_000_000).toFixed(1)}M`;
+}
+
+export type PricingTestKind = 'default' | 'referral' | 'generated';
+
+/**
+ * The test set: the default case (must price and must not refer), the fixed referral case (must refer with
+ * its 3 reasons) and 10 generated coverage cases (must price). No premium is hard-coded, so a workbook with
+ * new rates can pass.
+ */
+export function pricingTestSet(quoteDate = '2026-12-08'): { name: string; kind: PricingTestKind; input: RatingInput }[] {
   const fixed = [
     {
       name: 'Private Car COMP 2019, LKR 8.0M, driver 34, no claims, SRCC+TERR+PA',
-      input: { category: 'Private Car', plan: 'COMP', policyType: 'Individual', usage: 'Private', yearOfManufacture: 2019, vehicleValue: 8_000_000, driverAge: 34, claimsLast3Years: 0, addOns: ['SRCC', 'TERR', 'PA'], make: 'Toyota', model: 'Aqua', requestRef: 'TEST-1', quoteDate } as RatingInput,
-      expectedFinal: 240_565
+      kind: 'default' as const,
+      input: { category: 'Private Car', plan: 'COMP', policyType: 'Individual', usage: 'Private', yearOfManufacture: 2019, vehicleValue: 8_000_000, driverAge: 34, claimsLast3Years: 0, addOns: ['SRCC', 'TERR', 'PA'], make: 'Toyota', model: 'Aqua', requestRef: 'TEST-1', quoteDate } as RatingInput
     },
     {
       name: 'Private Car COMP 2008, LKR 8.0M, driver 22, 2 claims (refer)',
+      kind: 'referral' as const,
       input: { category: 'Private Car', plan: 'COMP', policyType: 'Individual', usage: 'Private', yearOfManufacture: 2008, vehicleValue: 8_000_000, driverAge: 22, claimsLast3Years: 2, addOns: [], make: 'Toyota', model: 'Aqua', requestRef: 'TEST-2', quoteDate } as RatingInput
     }
   ];
@@ -195,34 +207,55 @@ export function pricingTestSet(quoteDate = '2026-12-08'): { name: string; input:
       requestRef: `TEST-${i + 3}`,
       quoteDate
     };
-    return { name: `Generated ${i + 1}: ${input.category} ${input.plan} ${input.yearOfManufacture}`, input };
+    return { name: `Generated ${i + 1}: ${input.category} ${input.plan} ${input.yearOfManufacture}`, kind: 'generated' as const, input };
   });
   return [...fixed, ...generated];
 }
 
-export function runPricingTest(model: CompiledWorkbook) {
-  const cases: PricingTestCase[] = pricingTestSet().map(({ name, input, expectedFinal }) => {
+/** One decimal, with a sign: "+9.6%", "-2.0%", "0.0%". */
+export const formatChange = (pct: number) => `${pct > 0 ? '+' : ''}${pct.toFixed(1)}%`;
+
+/**
+ * Runs the test set on a new workbook. Pass: every case prices without error with final > 0, the default
+ * case does not refer, and the referral case refers with its 3 reasons. With `current` (the insurer's Live
+ * workbook, or the seeded one when none is Live) each case also gets currentFinal and changePct, and
+ * largestChange names the biggest move, e.g. "+9.6% on Private Car COMP 2019, LKR 8.0M".
+ */
+export function runPricingTest(model: CompiledWorkbook, current?: CompiledWorkbook | null) {
+  const cases: PricingTestCase[] = pricingTestSet().map(({ name, kind, input }) => {
+    const label = caseLabel(input);
+    let currentFinal: number | undefined;
+    if (current) {
+      try {
+        const before = current.price(input).final;
+        if (before > 0) currentFinal = before;
+      } catch {
+        currentFinal = undefined;
+      }
+    }
     try {
       const result = model.price(input);
-      const expectedRefer = expectedFinal === 240_565 ? false : name.includes('(refer)') ? true : result.referral.refer;
-      const fixedReferral = name.includes('(refer)');
       const passed = result.final > 0
-        && (expectedFinal === undefined || result.final === expectedFinal)
-        && (expectedFinal !== 240_565 || !result.referral.refer)
-        && (!fixedReferral || (result.referral.refer && result.referral.reasons.length === 3));
-      return { name, final: result.final, expectedFinal, refer: result.referral.refer, expectedRefer, passed };
-    } catch (error) {
-      return { name, final: 0, expectedFinal, refer: false, expectedRefer: name.includes('(refer)'), passed: false };
+        && (kind !== 'default' || !result.referral.refer)
+        && (kind !== 'referral' || (result.referral.refer && result.referral.reasons.length === 3));
+      const changePct = currentFinal ? Math.round(((result.final - currentFinal) / currentFinal) * 1000) / 10 : undefined;
+      return {
+        name, label, final: result.final, refer: result.referral.refer, expectedRefer: kind === 'referral' ? true : kind === 'default' ? false : result.referral.refer, passed,
+        ...(currentFinal !== undefined ? { currentFinal } : {}), ...(changePct !== undefined ? { changePct } : {})
+      };
+    } catch {
+      return { name, label, final: 0, refer: false, expectedRefer: kind === 'referral', passed: false, ...(currentFinal !== undefined ? { currentFinal } : {}) };
     }
   });
   const passed = cases.filter((c) => c.passed).length;
-  return {
-    passed,
-    failed: cases.length - passed,
-    total: cases.length,
-    largestChange: 'Workbook cases verified',
-    cases
-  };
+  const moved = cases.filter((c) => c.passed && c.changePct !== undefined && c.changePct !== 0);
+  const largest = moved.sort((a, b) => Math.abs(b.changePct!) - Math.abs(a.changePct!))[0];
+  const largestChange = !current
+    ? 'No current version to compare with'
+    : largest
+      ? `${formatChange(largest.changePct!)} on ${largest.label}`
+      : 'No price changes';
+  return { passed, failed: cases.length - passed, total: cases.length, largestChange, cases };
 }
 
 export class GatewayService {
@@ -925,7 +958,10 @@ export class GatewayService {
     const fileRef = path.join(PRICING_STORAGE, `${id}.xlsx`);
     const storedWorkbook = await makeInsurerWorkbook(input.fileBuffer, { insurerCode: insurer.code, version: input.version.trim() });
     const model = await this.workbookEngine.load(storedWorkbook);
-    const test = runPricingTest(model);
+    // Compared with what the insurer prices with now (Live version, or the seeded workbook).
+    await this.restoreLiveVersions();
+    const current = await this.registry.currentModel(insurer.code).catch(() => null);
+    const test = runPricingTest(model, current);
     await mkdir(PRICING_STORAGE, { recursive: true });
     await writeFile(fileRef, storedWorkbook);
     this.registry.registerVersion(id, model);
