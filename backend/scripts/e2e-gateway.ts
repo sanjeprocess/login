@@ -9,6 +9,12 @@
  *      f_bindingResult, DONE): cover note issued,  11. Management user (All branches) opens the dashboard
  *      status Documents pending                        and cannot quote
  *
+ *   Round 3:
+ *  12. Insurer updates the issued policy on the portal (Endorsement: premium, note, PDF) -> Endorsed
+ *  13. Referral path: customer says No -> Referred -> underwriter approves (WF-03 Underwriter Review DONE,
+ *      then WF-01 referralResult + "Awaiting Referral Decision" DONE) -> consent -> binding -> documents
+ *      -> policy issued
+ *
  *   Users: E2E_PARTNER (FU-01), E2E_INSURER (IU-01), E2E_ASIB_DOCS (AU-01), E2E_MANAGER (FU-03).
  *
  *   npm run e2e                  mock mode (default): in-memory store, fake user directory. Writes nothing.
@@ -266,6 +272,68 @@ async function main() {
     const policies = await request(app).get('/api/policies').set(auth(partner));
     if (!policies.body.some((p: { requestNo: string }) => p.requestNo === requestNo)) throw new Error('policy not listed for the partner');
     return `${requestNo} · Policy issued · timeline complete · policy visible to the partner`;
+  });
+
+  await step('Insurer updates the policy (portal endorsement)', async () => {
+    const policyNo = `E2E/${requestNo}`;
+    const res = await request(app).post(`/api/insurer/policies/${encodeURIComponent(policyNo)}/update`).set(auth(insurer))
+      .field('change', 'Endorsement').field('premium', '250000').field('note', 'e2e endorsement: named driver added')
+      .attach('document', Buffer.from('%PDF-1.4 e2e endorsement'), { filename: 'e2e-endorsement.pdf', contentType: 'application/pdf' });
+    expectStatus(res, 200, 'policy update');
+    if (res.body.policyStatus !== 'Endorsed' || res.body.updateSource !== 'Portal') throw new Error(`policy ${res.body.policyStatus} / ${res.body.updateSource}`);
+    const seen = await request(app).get(`/api/policies/${encodeURIComponent(policyNo)}`).set(auth(partner));
+    expectStatus(seen, 200, 'policy detail');
+    const last = seen.body.history?.at(-1);
+    if (seen.body.policyStatus !== 'Endorsed' || last?.change !== 'Endorsement' || !last?.documentUrl) throw new Error('the partner does not see the endorsement in the policy history');
+    return `${policyNo}: Active -> Endorsed · premium LKR ${seen.body.premium.toLocaleString('en-US')} · history and document visible to the partner`;
+  });
+
+  let referredNo = '';
+  await step('Referral: customer says No -> Referred', async () => {
+    const res = await request(app).post('/api/requests').set(auth(partner)).send({
+      quote,
+      choice: { insurerCode: INSURER_CODE, plan: 'COMP' },
+      customer: { name: 'E2E Referral Customer', nic: '199112345678', mobile: process.env.E2E_CUSTOMER_MOBILE ?? '0770000099', address: 'Test address, Colombo' },
+      vehicle: { registrationNo: 'E2E-0002', chassisNo: `E2E-R-${Date.now()}`, engineNo: 'E2E-ENG-2' },
+      finance: { reference: 'E2E/REF/2' },
+      agreement: 'No',
+      disagreement: 'e2e: customer asks for a review'
+    });
+    expectStatus(res, 200, 'submit');
+    referredNo = res.body.requestNo;
+    if (res.body.status !== 'Referred') throw new Error(`status ${res.body.status}`);
+    return `${referredNo} · Referred`;
+  });
+
+  await step('Referral: underwriter approves', async () => {
+    const queue = await request(app).get('/api/insurer/queue?type=referrals').set(auth(insurer));
+    expectStatus(queue, 200, 'referral queue');
+    if (!queue.body.some((r: { requestNo: string }) => r.requestNo === referredNo)) throw new Error('request not in the insurer referral queue');
+    const res = await request(app).post(`/api/insurer/requests/${referredNo}/referral-decision`).set(auth(insurer)).send({ decision: 'Approved', reason: 'e2e: terms stand' });
+    expectStatus(res, 200, 'referral decision');
+    if (res.body.status !== 'Awaiting consent') throw new Error(`status ${res.body.status}`);
+    return 'Underwriter Review DONE · referralResult Approved · Awaiting Referral Decision DONE · Awaiting consent';
+  });
+
+  await step('Referral: consent, binding, documents, policy issued', async () => {
+    expectStatus(await request(app).post(`/api/requests/${referredNo}/consent/send`).set(auth(partner)), 200, 'consent/send');
+    const verified = await request(app).post(`/api/requests/${referredNo}/consent/verify`).set(auth(partner)).send({ code: await consentCode(referredNo) });
+    expectStatus(verified, 200, 'consent/verify');
+    if (verified.body.status !== 'Binding') throw new Error(`after consent: ${verified.body.status}`);
+    const bound = await request(app).post(`/api/insurer/requests/${referredNo}/binding`).set(auth(insurer)).send({ decision: 'approve', coverStart: new Date().toISOString().slice(0, 10), note: 'e2e referral' });
+    expectStatus(bound, 200, 'binding');
+    const docs = await request(app).post(`/api/asib/requests/${referredNo}/documents`).set(auth(asib)).send({ photos: true, valuation: true, proposal: true });
+    expectStatus(docs, 200, 'documents');
+    if (docs.body.status !== 'Awaiting policy') throw new Error(`after documents: ${docs.body.status}`);
+    const start = new Date().toISOString().slice(0, 10);
+    const end = new Date(Date.now() + 364 * 86_400_000).toISOString().slice(0, 10);
+    const issued = await request(app).post(`/api/insurer/requests/${referredNo}/policy`).set(auth(insurer))
+      .field('policyNo', `E2E/${referredNo}`).field('startDate', start).field('endDate', end)
+      .attach('policyPdf', Buffer.from('%PDF-1.4 e2e'), { filename: 'e2e-policy.pdf', contentType: 'application/pdf' });
+    expectStatus(issued, 200, 'policy upload');
+    const detail = await request(app).get(`/api/requests/${referredNo}`).set(auth(partner));
+    if (detail.body.status !== 'Policy issued') throw new Error(`status ${detail.body.status}`);
+    return `${referredNo}: Binding -> Documents pending -> Awaiting policy -> Policy issued (${issued.body.policyNo})`;
   });
 
   await step('Management user: dashboard, no quoting', async () => {
